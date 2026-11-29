@@ -1,6 +1,26 @@
-import {createRoot} from 'react-dom/client';
+import { Suspense, lazy } from 'react';
+import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { isPadSimulatorActive } from './utils/padSimulator';
+import { initRedmiPadProfile } from './utils/redmiPadProfile';
+
+function detectPadSimulatorMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  let isTopWindow = false;
+  try {
+    isTopWindow = window.self === window.top;
+  } catch {
+    isTopWindow = false;
+  }
+  return isPadSimulatorActive(window.location.search, isTopWindow);
+}
+
+const isSimulatorSession = detectPadSimulatorMode();
+
+if (!isSimulatorSession) {
+  initRedmiPadProfile();
+}
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
@@ -21,4 +41,15 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   ogUrlMeta.content = canonicalUrl;
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+const rootEl = document.getElementById('root')!;
+
+if (isSimulatorSession) {
+  const RedmiPadSimulator = lazy(() => import('./components/RedmiPadSimulator'));
+  createRoot(rootEl).render(
+    <Suspense fallback={<div className="h-[100dvh] w-screen bg-[#0D0A10]" />}>
+      <RedmiPadSimulator />
+    </Suspense>,
+  );
+} else {
+  createRoot(rootEl).render(<App />);
+}
