@@ -63,12 +63,12 @@ interface TheatreIntroOverlayProps {
 type TheatrePhase = 'loading' | 'opening' | 'playing' | 'exiting' | 'audioOnly' | 'done';
 
 const AMBIENT_BACKDROP_SPARKLES = [
-  { top: '9%', left: '11%', size: 'h-4 w-4', color: 'text-[#E7A8C2]', delay: '0s' },
-  { top: '16%', right: '13%', size: 'h-3.5 w-3.5', color: 'text-[#D7BEF6]', delay: '0.9s' },
-  { top: '42%', left: '5%', size: 'h-3 w-3', color: 'text-[#F0CF7B]', delay: '1.6s' },
-  { top: '54%', right: '6%', size: 'h-4 w-4', color: 'text-[#E7A8C2]', delay: '0.5s' },
-  { bottom: '18%', left: '14%', size: 'h-3.5 w-3.5', color: 'text-[#D7BEF6]', delay: '1.2s' },
-  { bottom: '12%', right: '12%', size: 'h-4 w-4', color: 'text-[#F0CF7B]', delay: '2.1s' },
+  { top: '9%', left: '11%', size: 'h-4 w-4', color: 'text-[#E88DB0]', delay: '0s' },
+  { top: '16%', right: '13%', size: 'h-3.5 w-3.5', color: 'text-[#E6B85C]', delay: '0.9s' },
+  { top: '42%', left: '5%', size: 'h-3.5 w-3.5', color: 'text-[#E6B85C]', delay: '1.6s' },
+  { top: '54%', right: '6%', size: 'h-4 w-4', color: 'text-[#E88DB0]', delay: '0.5s' },
+  { bottom: '18%', left: '14%', size: 'h-3.5 w-3.5', color: 'text-[#E88DB0]', delay: '1.2s' },
+  { bottom: '12%', right: '12%', size: 'h-4 w-4', color: 'text-[#E6B85C]', delay: '2.1s' },
 ];
 
 // 6 pastel sparkle glints popping gently around the OUTER border of the 16:9 window at 12.5s - 13.5s
@@ -1546,16 +1546,20 @@ export const TheatreIntroOverlay = forwardRef<TheatreIntroOverlayHandle, Theatre
               }`
         }
       >
-        {/* Dedicated GPU-composited Soft Rose-Cream Backdrop Layer (unmounts in audioOnly) */}
+        {/* Dedicated GPU-composited Warm Pastel Stationery Backdrop Layer (unmounts in audioOnly) */}
         {!isAudioOnly && (
           <div
             ref={backdropLayerRef}
             aria-hidden="true"
-            className="pointer-events-none fixed inset-0 bg-[#FFF6F9] will-change-[opacity]"
+            className="pointer-events-none fixed inset-0 will-change-[opacity]"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 45%, #FFFDF9 0%, #FFF2F7 58%, #FCE3EE 100%)',
+            }}
           />
         )}
 
-        {/* Ultra-subtle drifting pastel accents in outer Rose-Cream backdrop */}
+        {/* Ultra-subtle drifting rose & champagne-gold sparkles in warm pastel stationery backdrop */}
         {!isAudioOnly && (
           <div
             ref={ambientSparklesRef}
@@ -1565,7 +1569,7 @@ export const TheatreIntroOverlay = forwardRef<TheatreIntroOverlayHandle, Theatre
             {AMBIENT_BACKDROP_SPARKLES.map((sp, i) => (
               <SparkleStarSvg
                 key={i}
-                className={`animate-twinkle absolute opacity-50 ${sp.size} ${sp.color}`}
+                className={`animate-twinkle absolute opacity-65 ${sp.size} ${sp.color}`}
                 style={{
                   top: sp.top,
                   left: sp.left,
@@ -1898,8 +1902,13 @@ export const TheatreIntroOverlay = forwardRef<TheatreIntroOverlayHandle, Theatre
               <div
                 data-testid="theatre-caption"
                 data-caption-phase={captionPhase}
-                className="relative grid place-items-center font-semibold text-[#5A1E4E]"
-                style={{ fontSize: 'var(--text-body)' }}
+                className="relative grid place-items-center rounded-full px-4 py-1.5 font-semibold text-[#3A1233]"
+                style={{
+                  fontSize: 'var(--text-body)',
+                  background: 'rgba(255, 253, 249, 0.88)',
+                  border: '1px solid rgba(217, 75, 125, 0.25)',
+                  boxShadow: '0 8px 20px -12px rgba(58, 18, 51, 0.18)',
+                }}
               >
                 <span
                   className={`col-start-1 row-start-1 transition-opacity duration-500 ${

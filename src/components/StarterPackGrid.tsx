@@ -31,15 +31,16 @@ const SPARKLE_OFFSETS = [
 ];
 
 function StarterPackIcon({ icon }: { icon: StarterPackCard['icon'] }) {
+  const iconClass = 'starter-pack-icon h-[40px] w-[40px] transition-transform duration-300 group-hover:scale-105';
   switch (icon) {
     case 'ribbonCrown':
-      return <RibbonCrownDoodle className="h-32 w-32 transition-transform duration-300 group-hover:scale-105" />;
+      return <RibbonCrownDoodle className={iconClass} />;
     case 'rulerSparkle':
-      return <RulerSparkleDoodle className="h-32 w-32 transition-transform duration-300 group-hover:scale-105" />;
+      return <RulerSparkleDoodle className={iconClass} />;
     case 'rainbowShades':
-      return <RainbowShadesDoodle className="h-32 w-32 transition-transform duration-300 group-hover:scale-105" />;
+      return <RainbowShadesDoodle className={iconClass} />;
     case 'trophy':
-      return <TrophyDoodle className="h-32 w-32 transition-transform duration-300 group-hover:scale-105" />;
+      return <TrophyDoodle className={iconClass} />;
   }
 }
 
@@ -68,7 +69,10 @@ function InteractiveStarterCard({ card }: { card: StarterPackCard }) {
   };
 
   return (
-    <div className="relative w-[80vw] max-w-[296px] shrink-0 snap-center md:w-auto md:max-w-none">
+    <div
+      data-testid={`starter-pack-card-${card.id}`}
+      className="starter-pack-card relative shrink-0 snap-start"
+    >
       {/* Animated sparkle burst on tap */}
       {sparkles.length > 0 && (
         <div
@@ -100,34 +104,34 @@ function InteractiveStarterCard({ card }: { card: StarterPackCard }) {
         type="button"
         onClick={handleTap}
         aria-pressed={showBonus}
-        className={`group flex h-full w-full flex-col justify-between rounded-3xl border border-[#ECD6EA] bg-[#FFFDF8] p-4 text-left shadow-[0_14px_34px_-18px_rgba(59,21,53,0.18)] transition-all duration-200 hover:-translate-y-1 hover:shadow-[0_20px_42px_-16px_rgba(194,55,126,0.28)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#C2377E] ${
+        className={`starter-pack-card-btn group flex h-full w-full flex-col justify-between rounded-[22px] border border-[#ECD6EA] bg-[#FFFDF8] p-4 text-left shadow-[0_12px_28px_-16px_rgba(59,21,53,0.18)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_18px_36px_-16px_rgba(194,55,126,0.26)] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#C2377E] ${
           bouncing ? 'scale-[0.96]' : 'scale-100'
         }`}
       >
         <div>
-          {/* Pure inline SVG illustration slot — NO photos */}
+          {/* Crisp compact pastel SVG badge — NO oversized frame */}
           <div
-            className={`flex aspect-[4/3] w-full items-center justify-center rounded-2xl ${card.bgClass}`}
+            className={`starter-pack-badge flex h-[52px] w-[52px] items-center justify-center rounded-2xl border border-[#3B1535]/6 ${card.bgClass}`}
           >
             <StarterPackIcon icon={card.icon} />
           </div>
 
-          <h3 className="font-display mt-4 text-xl font-semibold text-[#3B1535]">
+          <h3 className="starter-pack-title font-display mt-3 text-[15.5px] leading-snug font-semibold text-[#3B1535]">
             {card.title}
           </h3>
-          <p className="mt-2 text-sm leading-relaxed text-[#572B50]">
+          <p className="starter-pack-desc mt-1.5 text-[12.5px] leading-relaxed text-[#572B50]">
             {card.description}
           </p>
         </div>
 
-        <div className="mt-4 border-t border-[#3B1535]/10 pt-3">
+        <div className="starter-pack-footer mt-3.5 border-t border-[#3B1535]/10 pt-2.5">
           {showBonus ? (
-            <p className={`animate-pop-in text-xs font-semibold leading-relaxed ${card.accentClass}`}>
+            <p className={`starter-pack-bonus animate-pop-in text-[12px] font-semibold leading-relaxed ${card.accentClass}`}>
               {card.bonusQuip}
             </p>
           ) : (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#8C4D7F]">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="starter-pack-hint inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#8C4D7F]">
+              <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               Tap for a little extra
             </span>
           )}
@@ -160,7 +164,7 @@ export function StarterPackGrid() {
 
         <div
           data-testid="starter-pack-grid"
-          className="cards-scroll -mx-4 mt-9 flex snap-x snap-mandatory gap-5 overflow-x-auto px-4 pb-4 md:mx-0 md:grid md:grid-cols-2 md:overflow-visible md:px-0 md:pb-0 lg:grid-cols-4"
+          className="starter-pack-track mt-7"
         >
           {MORGAN_STARTER_PACK.map((card) => (
             <InteractiveStarterCard key={card.id} card={card} />

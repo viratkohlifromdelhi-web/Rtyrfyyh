@@ -4586,19 +4586,19 @@ html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="midnight-bypass-modal"] {
 }
 
 /* ----------------------------------------------------------------------------
-   STAGE 2: FULL-HEIGHT CINEMA INTRO VIDEO (FIXES "SHORT VIDEO VIBE")
+   STAGE 2: FULL-HEIGHT WARM PASTEL STATIONERY INTRO VIDEO
    Landscape: ~97dvh (~642px on Chrome 658px, ~690px on Instagram 706px)
-   Portrait: 94vw exact 16:9 cinema stage centered in warm rose-plum glow
+   Portrait: 94vw exact 16:9 stage centered in warm pastel stationery glow
    ---------------------------------------------------------------------------- */
 html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) {
   height: var(--rp-vh, 100dvh) !important;
   padding: 0 !important;
   overflow: hidden !important;
-  background: radial-gradient(circle at 50% 45%, #3B1830 0%, #1F0B19 68%, #12060F 100%) !important;
+  background: radial-gradient(circle at 50% 45%, #FFFDF9 0%, #FFF2F7 58%, #FCE3EE 100%) !important;
 }
 
 html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) > div.fixed.inset-0:first-child {
-  background: radial-gradient(circle at 50% 45%, #3B1830 0%, #1F0B19 68%, #12060F 100%) !important;
+  background: radial-gradient(circle at 50% 45%, #FFFDF9 0%, #FFF2F7 58%, #FCE3EE 100%) !important;
 }
 
 html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) > div.relative.z-10 {
@@ -4631,14 +4631,14 @@ html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="theatre-intro-overlay"]:n
 
 html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-video-frame"] {
   border-radius: 20px !important;
-  border-color: rgba(242, 195, 216, 0.34) !important;
-  background-color: #140710 !important;
-  box-shadow: 0 26px 68px -18px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(247, 217, 148, 0.14) !important;
+  border-color: rgba(217, 75, 125, 0.24) !important;
+  background-color: #FFFDFB !important;
+  box-shadow: 0 22px 52px -18px rgba(58, 18, 51, 0.22), 0 0 0 1px rgba(230, 184, 92, 0.22) !important;
 }
 
 html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-video-viewport"],
 html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-intro-video"] {
-  background-color: #140710 !important;
+  background-color: #FFF6F9 !important;
   object-fit: contain !important;
 }
 
@@ -4659,13 +4659,14 @@ html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only=
 }
 
 html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-caption"] {
-  padding: 5px 16px !important;
+  padding: 6px 16px !important;
   border-radius: 999px !important;
-  background: rgba(24, 9, 20, 0.56) !important;
+  background: rgba(255, 253, 249, 0.88) !important;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(247, 217, 148, 0.24);
-  color: #FFF4F8 !important;
+  border: 1px solid rgba(217, 75, 125, 0.25) !important;
+  color: #3A1233 !important;
+  box-shadow: 0 8px 22px -12px rgba(58, 18, 51, 0.22) !important;
   font-size: 13px !important;
   white-space: nowrap;
 }
@@ -4831,19 +4832,118 @@ html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="hero-section"] .hero-shor
   max-width: 390px !important;
 }
 
-/* Starter Pack: clean 1-column vertical stack inside var(--rp-col-w) */
-html.redmi-pad-2-pro [data-testid="starter-pack-grid"] {
-  display: grid !important;
-  grid-template-columns: minmax(0, 1fr) !important;
-  gap: 20px !important;
-  margin-inline: 0 !important;
-  padding: 0 !important;
-  overflow: visible !important;
+/* Morgan Starter Pack: compact horizontal side-scrolling swipe carousel (all devices) */
+[data-testid="starter-pack-grid"] {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: nowrap;
+  gap: 12px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y;
+  padding: 4px 4px 12px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-html.redmi-pad-2-pro [data-testid="starter-pack-grid"] > * {
-  width: 100% !important;
-  max-width: 100% !important;
+[data-testid="starter-pack-grid"]::-webkit-scrollbar {
+  display: none;
+}
+
+[data-testid="starter-pack-grid"] > .starter-pack-card {
+  flex: 0 0 auto;
+  width: 235px;
+  max-width: 72vw;
+  scroll-snap-align: start;
+}
+
+@media (min-width: 1024px) {
+  html:not(.redmi-pad-2-pro) [data-testid="starter-pack-grid"] {
+    gap: 16px;
+  }
+
+  html:not(.redmi-pad-2-pro) [data-testid="starter-pack-grid"] > .starter-pack-card {
+    width: 260px;
+    max-width: none;
+  }
+}
+
+/* Redmi Pad 2 Pro: sleek horizontal carousel overriding root rem inflation */
+html.redmi-pad-2-pro [data-testid="starter-pack-grid"] {
+  display: flex !important;
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  gap: 16px !important;
+  overflow-x: auto !important;
+  overflow-y: hidden !important;
+  scroll-snap-type: x mandatory !important;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-x pan-y !important;
+  margin-inline: 0 !important;
+  padding: 4px 4px 12px !important;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html.redmi-pad-2-pro [data-testid="starter-pack-grid"]::-webkit-scrollbar {
+  display: none;
+}
+
+html.redmi-pad-2-pro.redmi-pad-portrait [data-testid="starter-pack-grid"] > .starter-pack-card {
+  flex: 0 0 auto !important;
+  width: 275px !important;
+  max-width: 275px !important;
+  scroll-snap-align: start;
+}
+
+html.redmi-pad-2-pro.redmi-pad-portrait [data-testid="starter-pack-grid"] .starter-pack-card-btn {
+  padding: 18px !important;
+}
+
+html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="starter-pack-grid"] > .starter-pack-card {
+  flex: 0 0 auto !important;
+  width: 290px !important;
+  max-width: 290px !important;
+  scroll-snap-align: start;
+}
+
+html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="starter-pack-grid"] .starter-pack-card-btn {
+  padding: 20px !important;
+}
+
+html.redmi-pad-2-pro [data-testid="starter-pack-grid"] .starter-pack-badge {
+  width: 52px !important;
+  height: 52px !important;
+}
+
+html.redmi-pad-2-pro [data-testid="starter-pack-grid"] .starter-pack-icon {
+  width: 40px !important;
+  height: 40px !important;
+}
+
+html.redmi-pad-2-pro [data-testid="starter-pack-grid"] .starter-pack-title {
+  margin-top: 12px !important;
+  font-size: 16px !important;
+  line-height: 1.3 !important;
+}
+
+html.redmi-pad-2-pro [data-testid="starter-pack-grid"] .starter-pack-desc {
+  margin-top: 6px !important;
+  font-size: 14px !important;
+  line-height: 1.5 !important;
+}
+
+html.redmi-pad-2-pro [data-testid="starter-pack-grid"] .starter-pack-footer {
+  margin-top: 14px !important;
+  padding-top: 10px !important;
+}
+
+html.redmi-pad-2-pro [data-testid="starter-pack-grid"] .starter-pack-hint,
+html.redmi-pad-2-pro [data-testid="starter-pack-grid"] .starter-pack-bonus {
+  font-size: 12.5px !important;
+  line-height: 1.45 !important;
 }
 
 /* Friend List Leaderboard: razor-sharp 72px circular PFPs (2x DPR) */
