@@ -79,6 +79,32 @@ describe('Redmi Pad 2 Pro (2509BRP2DI) device profile detection', () => {
     );
   });
 
+  it('matches standalone PWA screen configuration 800x1234 portrait & 1234x800 landscape', () => {
+    assert.equal(
+      isRedmiPad2ProDevice({
+        userAgent:
+          'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36',
+        screenWidth: 800,
+        screenHeight: 1234,
+        devicePixelRatio: 2,
+        maxTouchPoints: 10,
+      }),
+      true,
+    );
+
+    assert.equal(
+      isRedmiPad2ProDevice({
+        userAgent:
+          'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36',
+        screenWidth: 1234,
+        screenHeight: 800,
+        devicePixelRatio: 2,
+        maxTouchPoints: 10,
+      }),
+      true,
+    );
+  });
+
   it('strictly rejects non-touch 1280x800 laptops (maxTouchPoints === 0)', () => {
     assert.equal(
       isRedmiPad2ProDevice({

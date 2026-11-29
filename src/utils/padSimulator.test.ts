@@ -36,7 +36,7 @@ test('buildSimulatorIframeSrc strips pad_sim, enforces preview_pad=1, and toggle
     '/?preview_pad=1',
   );
   assert.equal(PAD_SIM_PRESETS.length, 5);
-  assert.ok(PAD_SIM_PRESETS.some((p) => p.id === 'pwa-portrait' && p.width === 800 && p.height === 1245 && p.previewPwa));
+  assert.ok(PAD_SIM_PRESETS.some((p) => p.id === 'pwa-portrait' && p.width === 800 && p.height === 1234 && p.previewPwa));
   assert.ok(PAD_SIM_PRESETS.some((p) => p.id === 'pwa-landscape' && p.width === 1280 && p.height === 765 && p.previewPwa));
 });
 

@@ -120,12 +120,13 @@ export function isRedmiPad2ProDevice(env: RedmiPadEnvironment): boolean {
 
   const minDim = Math.min(sw, sh);
   const maxDim = Math.max(sw, sh);
+  const matchesLogicalLongEdge =
+    (maxDim >= 1270 && maxDim <= 1290) || (maxDim >= 1222 && maxDim <= 1246);
 
   return (
     minDim >= 790 &&
     minDim <= 810 &&
-    maxDim >= 1270 &&
-    maxDim <= 1290 &&
+    matchesLogicalLongEdge &&
     dpr >= 1.85 &&
     dpr <= 2.15 &&
     touchPoints > 0

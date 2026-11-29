@@ -46,10 +46,10 @@ export const PAD_SIM_PRESETS: readonly PadSimPreset[] = [
   },
   {
     id: 'pwa-portrait',
-    label: 'PWA 800×1245',
+    label: 'PWA 800×1234',
     description: 'Standalone PWA Portrait',
     width: 800,
-    height: 1245,
+    height: 1234,
     previewPwa: true,
   },
   {

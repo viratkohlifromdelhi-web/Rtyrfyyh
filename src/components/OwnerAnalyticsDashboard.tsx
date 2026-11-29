@@ -9,6 +9,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   onSnapshot,
@@ -21,34 +22,19 @@ import {
 } from 'firebase/firestore';
 import {
   Activity,
-  Battery,
-  BatteryCharging,
-  ChevronDown,
-  ChevronUp,
-  Cpu,
   Delete,
-  Download,
-  Eye,
   EyeOff,
-  Globe,
+  HardDrive,
+  LayoutDashboard,
+  ListFilter,
   Lock,
   LogOut,
-  Mail,
-  MapPin,
   MessageSquareHeart,
-  Mic,
-  Monitor,
-  Play,
-  Radio,
-  RotateCcw,
+  RefreshCw,
   ShieldCheck,
-  Smartphone,
   Sparkles,
-  Star,
   Tablet,
-  Trash2,
-  Vibrate,
-  Wifi,
+  Wrench,
   X,
   Zap,
 } from 'lucide-react';
@@ -72,7 +58,6 @@ import {
 } from '../utils/analytics';
 import {
   DEVELOPER_REVIEW_COLLECTION,
-  computeDeveloperReviewSummary,
   formatReviewISTTimestamp,
   stripVisibleDashes,
   type DeveloperReviewDashboardRecord,
@@ -85,10 +70,7 @@ import {
   type SealedTimeCapsuleRecord,
 } from '../utils/timeCapsuleCore';
 import {
-  computeDashboardSummary,
   evaluateOwnerPin,
-  formatDuration,
-  formatElapsedOffset,
   formatISTDateTime,
   formatISTTime,
   isAuthorizedOwnerEmail,
@@ -96,9 +78,6 @@ import {
   type VisitEventRecord,
 } from '../utils/analyticsCore';
 import {
-  LIVE_BROADCAST_MAX_CHARS,
-  LIVE_BROADCAST_MOODS,
-  LIVE_BROADCAST_PRESETS,
   clearActiveLiveBroadcast,
   computeLiveBroadcastRemainingSec,
   sanitizeLiveBroadcastMessage,
@@ -109,16 +88,31 @@ import {
 } from '../utils/liveBroadcastService';
 import {
   VOICE_NOTES_COLLECTION,
-  buildVoiceNoteDownloadFilename,
   deleteOwnerVoiceNote,
-  formatAudioFileSize,
-  formatVoiceDuration,
-  formatVoiceNoteISTTimestamp,
   loadOwnerVoiceNoteAudioBlob,
   subscribeToOwnerVoiceNotes,
   wipeAllOwnerVoiceNotes,
   type VoiceNoteMetaRecord,
 } from '../utils/voiceNoteService';
+import {
+  TAPLI_COUNTER_COLLECTION,
+  TAPLI_COUNTER_DOC_ID,
+} from '../utils/tapliCounterService';
+import {
+  buildAdminSnapshotExport,
+  buildTapliSetSteps,
+  computeHerTapliBreakdown,
+  isHerRedmiPad2Pro,
+  type AdminOfflinePackStatus,
+  type AdminTabId,
+  type CleanSlateSelection,
+} from '../utils/adminHelpers';
+import { AdminOverviewTab } from './admin/AdminOverviewTab';
+import { AdminHerTabletTab } from './admin/AdminHerTabletTab';
+import { AdminRatingsNotesTab } from './admin/AdminRatingsNotesTab';
+import { AdminTapliControlsTab } from './admin/AdminTapliControlsTab';
+import { AdminAllVisitsTab } from './admin/AdminAllVisitsTab';
+import { AdminToolsTab } from './admin/AdminToolsTab';
 
 interface OwnerAnalyticsDashboardProps {
   onClose: () => void;
@@ -126,345 +120,71 @@ interface OwnerAnalyticsDashboardProps {
 
 const PIN_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'CLEAR', '0', 'BACK'] as const;
 
-const IN_APP_SOURCES = new Set(['WhatsApp', 'Instagram', 'Snapchat', 'Telegram', 'Facebook']);
-
-function SessionTimeline({ sessionId }: { sessionId: string }) {
-  const [events, setEvents] = useState<VisitEventRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!db) {
-      setLoading(false);
-      setErrorMsg('Firestore is unavailable.');
-      return;
-    }
-
-    const eventsPath = `site_visits/${sessionId}/events`;
-    let unsub: Unsubscribe | null = null;
+async function inspectOfflineCachePack(): Promise<AdminOfflinePackStatus> {
+  if (typeof window === 'undefined' || !('caches' in window)) {
+    return { cachedCount: 0, totalCount: 0, ready: false };
+  }
+  try {
+    let manifestUrls: string[] = [];
     try {
-      const q = query(
-        collection(db, 'site_visits', sessionId, 'events'),
-        orderBy('eventTimeMs', 'asc'),
-      );
-      unsub = onSnapshot(
-        q,
-        (snapshot) => {
-          const next: VisitEventRecord[] = snapshot.docs.map((docSnap) => {
-            const d = docSnap.data();
-            const eventTimeMs = typeof d.eventTimeMs === 'number' ? d.eventTimeMs : Date.now();
-            return {
-              id: docSnap.id,
-              eventTimeMs,
-              eventTimeIST:
-                typeof d.eventTimeIST === 'string' && d.eventTimeIST
-                  ? d.eventTimeIST
-                  : formatISTTime(eventTimeMs),
-              elapsedSeconds: typeof d.elapsedSeconds === 'number' ? d.elapsedSeconds : 0,
-              eventType: typeof d.eventType === 'string' ? d.eventType : 'event',
-              elementName: typeof d.elementName === 'string' ? d.elementName : 'Interaction',
-              details:
-                d.details && typeof d.details === 'object' && !Array.isArray(d.details)
-                  ? (d.details as Record<string, unknown>)
-                  : {},
-            };
-          });
-          setEvents(next);
-          setLoading(false);
-          setErrorMsg(null);
-        },
-        (error) => {
-          const info = buildFirestoreErrorInfo(error, OperationType.LIST, eventsPath);
-          setErrorMsg(info.error);
-          setLoading(false);
-        },
-      );
-    } catch (error) {
-      const info = buildFirestoreErrorInfo(error, OperationType.LIST, eventsPath);
-      setErrorMsg(info.error);
-      setLoading(false);
+      const res = await fetch('/precache-manifest.json', { cache: 'no-store' });
+      if (res.ok) {
+        const parsed = (await res.json()) as {
+          coreAssets?: string[];
+          mediaAssets?: string[];
+          assets?: string[];
+        };
+        const merged = [
+          ...(Array.isArray(parsed.coreAssets) ? parsed.coreAssets : []),
+          ...(Array.isArray(parsed.mediaAssets) ? parsed.mediaAssets : []),
+          ...(Array.isArray(parsed.assets) ? parsed.assets : []),
+        ];
+        manifestUrls = Array.from(new Set(merged));
+      }
+    } catch {
+      // Fallback to raw cache entry count
     }
 
-    return () => {
-      if (unsub) unsub();
+    const cacheNames = await window.caches.keys();
+    const cachedPaths = new Set<string>();
+    for (const name of cacheNames) {
+      const cache = await window.caches.open(name);
+      const keys = await cache.keys();
+      for (const req of keys) {
+        try {
+          const u = new URL(req.url);
+          cachedPaths.add(u.pathname);
+        } catch {
+          cachedPaths.add(req.url);
+        }
+      }
+    }
+
+    if (manifestUrls.length > 0) {
+      let hit = 0;
+      for (const item of manifestUrls) {
+        try {
+          const path = new URL(item, window.location.origin).pathname;
+          if (cachedPaths.has(path)) hit += 1;
+        } catch {
+          if (cachedPaths.has(item)) hit += 1;
+        }
+      }
+      return {
+        cachedCount: hit,
+        totalCount: manifestUrls.length,
+        ready: hit >= manifestUrls.length,
+      };
+    }
+
+    return {
+      cachedCount: cachedPaths.size,
+      totalCount: cachedPaths.size,
+      ready: cachedPaths.size > 0,
     };
-  }, [sessionId]);
-
-  if (loading) {
-    return (
-      <div className="border-t border-white/10 bg-[#0D0A11] px-4 py-4 text-xs text-[#C7B8CC]">
-        Loading live interaction timeline...
-      </div>
-    );
+  } catch {
+    return { cachedCount: 0, totalCount: 0, ready: false };
   }
-
-  if (errorMsg) {
-    return (
-      <div className="border-t border-white/10 bg-[#0D0A11] px-4 py-3 text-xs text-rose-300">
-        Unable to load events: {errorMsg}
-      </div>
-    );
-  }
-
-  if (events.length === 0) {
-    return (
-      <div className="border-t border-white/10 bg-[#0D0A11] px-4 py-4 text-xs text-[#9C8BA3]">
-        No interactions logged in this session yet.
-      </div>
-    );
-  }
-
-  return (
-    <div
-      data-testid={`session-timeline-${sessionId}`}
-      className="border-t border-white/10 bg-[#0D0A11] px-4 py-3.5 sm:px-5"
-    >
-      <div className="mb-2.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.14em] text-[#D7B57E]">
-        <span>Live Interaction Timeline ({events.length})</span>
-        <span className="font-mono text-[10px] text-[#9C8BA3]">Chronological · IST</span>
-      </div>
-      <ol className="space-y-2 border-l border-[#E6C690]/25 pl-3.5">
-        {events.map((ev) => {
-          const hasDetails = Object.keys(ev.details).length > 0;
-          return (
-            <li
-              key={ev.id}
-              className="relative rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2 text-xs"
-            >
-              <span
-                aria-hidden="true"
-                className="absolute top-3 -left-[19px] h-2 w-2 rounded-full bg-[#E6C690]"
-              />
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-[#FAF3EA]">{ev.elementName}</span>
-                  <span className="rounded bg-[#E6C690]/14 px-1.5 py-0.5 font-mono text-[10px] text-[#E6C690]">
-                    {ev.eventType}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2 font-mono text-[10.5px] text-[#A998B0]">
-                  <span className="text-emerald-300">{formatElapsedOffset(ev.elapsedSeconds)}</span>
-                  <span>&middot;</span>
-                  <span>{ev.eventTimeIST}</span>
-                </div>
-              </div>
-              {hasDetails && (
-                <pre className="mt-1.5 overflow-x-auto rounded-lg bg-black/40 px-2.5 py-1.5 font-mono text-[10.5px] leading-relaxed text-[#D8C9DE]">
-                  {JSON.stringify(ev.details, null, 2)}
-                </pre>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-    </div>
-  );
-}
-
-function SessionCard({
-  visit,
-  expanded,
-  deleting,
-  onToggleExpand,
-  onDeleteSession,
-}: {
-  visit: SiteVisitRecord;
-  expanded: boolean;
-  deleting: boolean;
-  onToggleExpand: () => void;
-  onDeleteSession: (sessionId: string) => void;
-}) {
-  const isReturning = visit.visitNumber > 1;
-  const DeviceIcon =
-    visit.deviceType === 'Mobile'
-      ? Smartphone
-      : visit.deviceType === 'Tablet'
-        ? Tablet
-        : Monitor;
-
-  const isInApp = IN_APP_SOURCES.has(visit.inAppBrowser);
-  const batteryText =
-    visit.batteryLevel !== null
-      ? `${visit.batteryLevel}%${visit.batteryCharging === true ? ' (Charging)' : visit.batteryCharging === false ? ' (Battery)' : ''}`
-      : 'Unavailable';
-
-  const networkParts: string[] = [];
-  if (visit.connectionType) networkParts.push(visit.connectionType);
-  if (visit.effectiveType) networkParts.push(visit.effectiveType.toUpperCase());
-  const speedParts: string[] = [];
-  if (visit.downlinkMbps !== null) speedParts.push(`${visit.downlinkMbps} Mbps`);
-  if (visit.rttMs !== null) speedParts.push(`${visit.rttMs}ms RTT`);
-  const networkText =
-    networkParts.length > 0 || speedParts.length > 0
-      ? `${networkParts.join(' / ') || 'Network'}${speedParts.length > 0 ? ` (${speedParts.join(' • ')})` : ''}`
-      : 'Unavailable';
-
-  const locationParts = [visit.city, visit.region, visit.country].filter(Boolean);
-  const locationText =
-    locationParts.length > 0 ? locationParts.join(', ') : 'Pending / Unavailable';
-
-  return (
-    <article
-      data-testid={`visit-card-${visit.sessionId}`}
-      className="overflow-hidden rounded-2xl border border-[#E6C690]/20 bg-[#17111B] shadow-[0_14px_34px_-20px_rgba(0,0,0,0.7)]"
-    >
-      <button
-        type="button"
-        onClick={onToggleExpand}
-        aria-expanded={expanded}
-        className="w-full cursor-pointer px-4 py-4 text-left transition-colors hover:bg-white/[0.025] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#E6C690] sm:px-5"
-      >
-        {/* Top Row: Visit # + Returning/New + Timestamp + Engagement Pills */}
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#E6C690]/16 px-2.5 py-0.5 text-[11px] font-bold text-[#F0D5A0]">
-                Visit #{visit.visitNumber}
-              </span>
-              <span
-                className={`rounded-full px-2 py-0.5 text-[10.5px] font-semibold ${
-                  isReturning
-                    ? 'bg-sky-500/18 text-sky-300'
-                    : 'bg-emerald-500/18 text-emerald-300'
-                }`}
-              >
-                {isReturning ? 'Returning' : 'New'}
-              </span>
-              {isInApp ? (
-                <span className="rounded-full border border-pink-400/35 bg-pink-500/15 px-2.5 py-0.5 text-[10.5px] font-semibold text-pink-200">
-                  Opened in {visit.inAppBrowser}
-                </span>
-              ) : (
-                <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10.5px] font-medium text-[#C8B9CF]">
-                  {visit.inAppBrowser}
-                </span>
-              )}
-            </div>
-            <p className="mt-1.5 font-mono text-xs text-[#E3D5E8]">
-              {visit.openedAtIST || formatISTDateTime(visit.openedAtMs)} IST
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 sm:gap-3">
-            <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold tabular-nums">
-              <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-[#FAF3EA]">
-                {formatDuration(visit.durationSeconds)}
-              </span>
-              <span className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1 text-[#E6C690]">
-                {visit.maxScrollPct}% scroll
-              </span>
-              <span className="rounded-lg border border-emerald-400/25 bg-emerald-500/12 px-2 py-1 text-emerald-300">
-                {visit.totalInteractions} events
-              </span>
-            </div>
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-[#D8C9DE]">
-              {expanded ? (
-                <ChevronUp className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <ChevronDown className="h-4 w-4" aria-hidden="true" />
-              )}
-            </span>
-          </div>
-        </div>
-
-        {/* Device & Specs Grid */}
-        <div className="mt-3.5 grid grid-cols-1 gap-2 rounded-xl border border-white/8 bg-black/25 p-3 text-xs sm:grid-cols-2 lg:grid-cols-3">
-          <div className="flex items-start gap-2">
-            <DeviceIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E6C690]" aria-hidden="true" />
-            <div className="min-w-0">
-              <p className="font-semibold text-[#FAF3EA] truncate">{visit.deviceName}</p>
-              <p className="text-[11px] text-[#A998B0] truncate">
-                {visit.osName} {visit.osVersion} &middot; {visit.browserName}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-start gap-2">
-            <Monitor className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E6C690]" aria-hidden="true" />
-            <div className="min-w-0">
-              <p className="font-medium text-[#E8DCEB]">
-                Screen {visit.screenResolution} &middot; View {visit.viewportSize}
-              </p>
-              <p className="text-[11px] text-[#A998B0]">
-                {visit.pixelRatio}x DPR &middot; {visit.orientation} &middot; {visit.colorScheme} mode
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-start gap-2 sm:col-span-2 lg:col-span-1">
-            <Cpu className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#E6C690]" aria-hidden="true" />
-            <div className="min-w-0">
-              <p className="font-medium text-[#E8DCEB]">
-                {visit.ramGb !== null ? `${visit.ramGb} GB RAM` : 'RAM N/A'} &middot;{' '}
-                {visit.cpuCores !== null ? `${visit.cpuCores} cores` : 'CPU N/A'}
-              </p>
-              <p className="truncate text-[11px] text-[#A998B0]" title={visit.gpuRenderer ?? ''}>
-                GPU: {visit.gpuRenderer || 'Unknown'}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Battery & Network Row */}
-        <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-[#D2C3D8]">
-          <span className="inline-flex items-center gap-1.5">
-            {visit.batteryCharging ? (
-              <BatteryCharging className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
-            ) : (
-              <Battery className="h-3.5 w-3.5 text-[#E6C690]" aria-hidden="true" />
-            )}
-            <span>{batteryText}</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Wifi className="h-3.5 w-3.5 text-sky-300" aria-hidden="true" />
-            <span>{networkText}</span>
-          </span>
-          <span className="inline-flex items-center gap-1.5 text-[#A998B0]">
-            <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>
-              {visit.language} &middot; {visit.timezone}
-            </span>
-          </span>
-        </div>
-
-        {/* Location & ISP Row */}
-        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-[#E6D9EA]">
-          <MapPin className="h-3.5 w-3.5 shrink-0 text-rose-300" aria-hidden="true" />
-          <span>{locationText}</span>
-          {visit.postal && <span className="text-[#A998B0]">({visit.postal})</span>}
-          {visit.isp && (
-            <>
-              <span className="text-white/25">&bull;</span>
-              <span className="text-[#C7B8CC]">{visit.isp}</span>
-            </>
-          )}
-          {visit.ipAddress && (
-            <span className="font-mono text-[10.5px] text-[#A998B0]">({visit.ipAddress})</span>
-          )}
-          {visit.approxCoords && (
-            <span className="font-mono text-[10.5px] text-[#8E7D96]">[{visit.approxCoords}]</span>
-          )}
-        </div>
-      </button>
-
-      {expanded && (
-        <>
-          <div className="flex items-center justify-end border-t border-white/8 bg-[#120D16] px-4 py-2 sm:px-5">
-            <button
-              type="button"
-              disabled={deleting}
-              onClick={() => onDeleteSession(visit.sessionId)}
-              className="inline-flex min-h-[34px] cursor-pointer items-center gap-1.5 rounded-full border border-rose-400/30 bg-rose-500/10 px-3 py-1 text-[11px] font-semibold text-rose-200 transition-colors hover:bg-rose-500/20 disabled:opacity-50"
-            >
-              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{deleting ? 'Deleting...' : 'Delete Session & Events'}</span>
-            </button>
-          </div>
-          <SessionTimeline sessionId={visit.sessionId} />
-        </>
-      )}
-    </article>
-  );
 }
 
 export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProps) {
@@ -480,46 +200,63 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
   const [copiedDomain, setCopiedDomain] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
 
+  const [activeTab, setActiveTab] = useState<AdminTabId>('overview');
+  const [refreshingAll, setRefreshingAll] = useState(false);
+  const [offlinePack, setOfflinePack] = useState<AdminOfflinePackStatus>({
+    cachedCount: 0,
+    totalCount: 0,
+    ready: false,
+  });
+
   const [ignoreMyDevice, setIgnoreMyDevice] = useState<boolean>(() =>
     isOwnerDeviceIgnoredFlag(),
   );
+
+  // Visits & Her Events
   const [visits, setVisits] = useState<SiteVisitRecord[]>([]);
   const [loadingVisits, setLoadingVisits] = useState(false);
   const [feedError, setFeedError] = useState<string | null>(null);
   const [expandedSessionId, setExpandedSessionId] = useState<string | null>(null);
   const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
+  const [herEvents, setHerEvents] = useState<VisitEventRecord[]>([]);
+
+  // Reviews
   const [reviews, setReviews] = useState<DeveloperReviewDashboardRecord[]>([]);
   const [loadingReviews, setLoadingReviews] = useState(false);
   const [reviewsError, setReviewsError] = useState<string | null>(null);
-  const [confirmDeleteReviewId, setConfirmDeleteReviewId] = useState<string | null>(null);
   const [deletingReviewId, setDeletingReviewId] = useState<string | null>(null);
+
+  // Time Capsules
   const [capsules, setCapsules] = useState<SealedTimeCapsuleRecord[]>([]);
   const [loadingCapsules, setLoadingCapsules] = useState(false);
   const [capsulesError, setCapsulesError] = useState<string | null>(null);
-  const [revealedCapsuleIds, setRevealedCapsuleIds] = useState<Record<string, boolean>>({});
-  const [confirmDeleteCapsuleId, setConfirmDeleteCapsuleId] = useState<string | null>(null);
   const [deletingCapsuleId, setDeletingCapsuleId] = useState<string | null>(null);
-  const [confirmCleanAction, setConfirmCleanAction] = useState<
-    'tapli' | 'reviews' | 'visits' | 'capsules' | 'voice_notes' | null
-  >(null);
-  const [runningCleanAction, setRunningCleanAction] = useState<
-    'tapli' | 'reviews' | 'visits' | 'capsules' | 'voice_notes' | null
-  >(null);
-  const [allowVoiceNotesCleanReset, setAllowVoiceNotesCleanReset] = useState(false);
-  const [cleanSlateToast, setCleanSlateToast] = useState<string | null>(null);
-  const cleanToastTimerRef = useRef<number | null>(null);
 
-  // Voice Notes From Morgan studio state (verified owner only)
+  // Voice Notes
   const [voiceNotes, setVoiceNotes] = useState<VoiceNoteMetaRecord[]>([]);
   const [loadingVoiceNotes, setLoadingVoiceNotes] = useState(false);
   const [voiceNotesError, setVoiceNotesError] = useState<string | null>(null);
   const [loadedVoiceAudioUrls, setLoadedVoiceAudioUrls] = useState<Record<string, string>>({});
   const [loadingVoiceAudioId, setLoadingVoiceAudioId] = useState<string | null>(null);
-  const [confirmDeleteVoiceId, setConfirmDeleteVoiceId] = useState<string | null>(null);
   const [deletingVoiceId, setDeletingVoiceId] = useState<string | null>(null);
   const loadedVoiceUrlsRef = useRef<Record<string, string>>({});
 
-  // Remote Modino Live Broadcast Studio state (verified owner only)
+  // Tapli Counter & Rechecker
+  const [globalTaplis, setGlobalTaplis] = useState(0);
+  const [tapliSyncedAtMs, setTapliSyncedAtMs] = useState<number | null>(null);
+  const [recheckingTapli, setRecheckingTapli] = useState(false);
+  const [mutatingTapli, setMutatingTapli] = useState(false);
+  const [tapliFeedback, setTapliFeedback] = useState<string | null>(null);
+  const [tapliError, setTapliError] = useState<string | null>(null);
+  const tapliFeedbackTimerRef = useRef<number | null>(null);
+
+  // Clean Slate
+  const [runningCleanSlate, setRunningCleanSlate] = useState(false);
+  const [cleanSlateToast, setCleanSlateToast] = useState<string | null>(null);
+  const [cleanSlateError, setCleanSlateError] = useState<string | null>(null);
+  const cleanToastTimerRef = useRef<number | null>(null);
+
+  // Live Broadcast Studio
   const [broadcastMessage, setBroadcastMessage] = useState('');
   const [broadcastMood, setBroadcastMood] = useState<LiveBroadcastMood>('cheer');
   const [broadcastConfetti, setBroadcastConfetti] = useState(true);
@@ -531,7 +268,8 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
   const [lastBeamedBroadcast, setLastBeamedBroadcast] = useState<LiveBroadcastRecord | null>(null);
   const [broadcastNowMs, setBroadcastNowMs] = useState(() => Date.now());
   const broadcastToastTimerRef = useRef<number | null>(null);
-  const broadcastTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Diagnostics
   const [dbDiagnostic, setDbDiagnostic] = useState<FirestoreDiagnosticStatus>(() => ({
     status: 'checking',
     code: null,
@@ -541,10 +279,13 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
     databaseId: firebaseDatabaseId,
     checkedAtMs: Date.now(),
   }));
-
   const [hapticTestResult, setHapticTestResult] = useState<
     'idle' | 'accepted' | 'blocked' | 'unsupported'
   >('idle');
+
+  const resetPinTimerRef = useRef<number | null>(null);
+  const copiedDomainTimerRef = useRef<number | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
 
   const hapticDiagnostics = useMemo(() => {
     const vibrateSupported =
@@ -571,9 +312,6 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
     }
   }, []);
 
-  const resetPinTimerRef = useRef<number | null>(null);
-  const copiedDomainTimerRef = useRef<number | null>(null);
-
   const runDbDiagnostic = useCallback(async () => {
     setDbDiagnostic((prev) => ({
       ...prev,
@@ -584,38 +322,39 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
     setDbDiagnostic(result);
   }, []);
 
+  const refreshOfflinePack = useCallback(async () => {
+    const status = await inspectOfflineCachePack();
+    setOfflinePack(status);
+  }, []);
+
   useEffect(() => {
     void runDbDiagnostic();
-  }, [runDbDiagnostic]);
+    void refreshOfflinePack();
+  }, [runDbDiagnostic, refreshOfflinePack]);
 
-  // Lock background scroll & bind Escape key while dashboard overlay is open
+  // Lock background scroll & bind Escape key while admin overlay is open
   useEffect(() => {
     const prevHtml = document.documentElement.style.overflow;
     const prevBody = document.body.style.overflow;
     document.documentElement.style.overflow = 'hidden';
     document.body.style.overflow = 'hidden';
+
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
+
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       document.documentElement.style.overflow = prevHtml;
       document.body.style.overflow = prevBody;
-      if (resetPinTimerRef.current !== null) {
-        window.clearTimeout(resetPinTimerRef.current);
-      }
-      if (copiedDomainTimerRef.current !== null) {
-        window.clearTimeout(copiedDomainTimerRef.current);
-      }
-      if (cleanToastTimerRef.current !== null) {
-        window.clearTimeout(cleanToastTimerRef.current);
-      }
-      if (broadcastToastTimerRef.current !== null) {
-        window.clearTimeout(broadcastToastTimerRef.current);
-      }
+      if (resetPinTimerRef.current !== null) window.clearTimeout(resetPinTimerRef.current);
+      if (copiedDomainTimerRef.current !== null) window.clearTimeout(copiedDomainTimerRef.current);
+      if (cleanToastTimerRef.current !== null) window.clearTimeout(cleanToastTimerRef.current);
+      if (broadcastToastTimerRef.current !== null) window.clearTimeout(broadcastToastTimerRef.current);
+      if (tapliFeedbackTimerRef.current !== null) window.clearTimeout(tapliFeedbackTimerRef.current);
       Object.values(loadedVoiceUrlsRef.current).forEach((url) => {
         try {
           URL.revokeObjectURL(url);
@@ -641,27 +380,106 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
   }, []);
 
   const isVerifiedOwner = Boolean(
-    authUser &&
-      isAuthorizedOwnerEmail(authUser.email) &&
-      authUser.emailVerified,
+    authUser && isAuthorizedOwnerEmail(authUser.email) && authUser.emailVerified,
   );
 
-  const showBroadcastToast = useCallback((text: string) => {
-    setBroadcastToast(text);
-    if (broadcastToastTimerRef.current !== null) {
-      window.clearTimeout(broadcastToastTimerRef.current);
-    }
-    broadcastToastTimerRef.current = window.setTimeout(() => {
-      broadcastToastTimerRef.current = null;
-      setBroadcastToast(null);
-    }, 3400);
-  }, []);
+  // Derived Her Tablet visits
+  const herVisits = useMemo(
+    () => visits.filter((v) => isHerRedmiPad2Pro(v).isHers),
+    [visits],
+  );
 
-  // Subscribe to /site_config/live_broadcast while verified owner studio is open
+  const herSessionIdsKey = useMemo(
+    () =>
+      herVisits
+        .slice(0, 5)
+        .map((v) => `${v.sessionId}:${v.totalInteractions}`)
+        .join('|'),
+    [herVisits],
+  );
+
+  // Fetch events for her newest 5 sessions so milestones, latest action, and Tapli breakdown stay accurate
   useEffect(() => {
     if (!pinUnlocked || !isVerifiedOwner || !db) return;
+    const topHerIds = herVisits.slice(0, 5).map((v) => v.sessionId);
+    if (topHerIds.length === 0) {
+      setHerEvents([]);
+      return;
+    }
 
-    const unsubscribe = subscribeToLiveBroadcast(
+    let cancelled = false;
+    void (async () => {
+      try {
+        const all: VisitEventRecord[] = [];
+        for (const sid of topHerIds) {
+          const snap = await getDocs(
+            query(
+              collection(db, 'site_visits', sid, 'events'),
+              orderBy('eventTimeMs', 'desc'),
+              limit(40),
+            ),
+          );
+          for (const docSnap of snap.docs) {
+            const d = docSnap.data();
+            const eventTimeMs = typeof d.eventTimeMs === 'number' ? d.eventTimeMs : Date.now();
+            all.push({
+              id: `${sid}_${docSnap.id}`,
+              eventTimeMs,
+              eventTimeIST:
+                typeof d.eventTimeIST === 'string' && d.eventTimeIST
+                  ? d.eventTimeIST
+                  : formatISTTime(eventTimeMs),
+              elapsedSeconds: typeof d.elapsedSeconds === 'number' ? d.elapsedSeconds : 0,
+              eventType: typeof d.eventType === 'string' ? d.eventType : 'event',
+              elementName: typeof d.elementName === 'string' ? d.elementName : 'Interaction',
+              details:
+                d.details && typeof d.details === 'object' && !Array.isArray(d.details)
+                  ? (d.details as Record<string, unknown>)
+                  : {},
+            });
+          }
+        }
+        all.sort((a, b) => b.eventTimeMs - a.eventTimeMs);
+        if (!cancelled) {
+          setHerEvents(all);
+        }
+      } catch {
+        // Non-blocking enrichment
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [herSessionIdsKey, herVisits, isVerifiedOwner, pinUnlocked]);
+
+  // Subscribe to /site_config/tapli_counter
+  useEffect(() => {
+    if (!pinUnlocked || !isVerifiedOwner || !db) return;
+    const ref = doc(db, TAPLI_COUNTER_COLLECTION, TAPLI_COUNTER_DOC_ID);
+    const unsub = onSnapshot(
+      ref,
+      (snap) => {
+        if (snap.exists()) {
+          const raw = snap.data()?.totalTaplis;
+          setGlobalTaplis(typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0);
+        } else {
+          setGlobalTaplis(0);
+        }
+        setTapliSyncedAtMs(Date.now());
+      },
+      (err) => {
+        const parsed = parseFirestoreErrorSummary(err);
+        setTapliError(parsed.detail || parsed.label);
+      },
+    );
+    return () => unsub();
+  }, [isVerifiedOwner, pinUnlocked]);
+
+  // Subscribe to /site_config/live_broadcast
+  useEffect(() => {
+    if (!pinUnlocked || !isVerifiedOwner || !db) return;
+    const unsub = subscribeToLiveBroadcast(
       (record) => {
         setActiveBroadcast(record);
         if (record) {
@@ -671,36 +489,28 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
         }
       },
       () => {
-        // Silent fallback on transient network hiccups
+        // Silent
       },
     );
-
-    return () => {
-      unsubscribe();
-    };
+    return () => unsub();
   }, [isVerifiedOwner, pinUnlocked]);
 
-  // 1s ticker for live broadcast 90s TTL countdown display
+  // 1s ticker for broadcast TTL countdown
   useEffect(() => {
     if (!pinUnlocked || !isVerifiedOwner) return;
-    const activeTarget = activeBroadcast ?? lastBeamedBroadcast;
-    if (!activeTarget) return;
-    if (computeLiveBroadcastRemainingSec(activeTarget.expiresAtMs, Date.now()) <= 0) {
-      return;
-    }
+    const target = activeBroadcast ?? lastBeamedBroadcast;
+    if (!target) return;
+    if (computeLiveBroadcastRemainingSec(target.expiresAtMs, Date.now()) <= 0) return;
 
     setBroadcastNowMs(Date.now());
-    const intervalId = window.setInterval(() => {
+    const id = window.setInterval(() => {
       const now = Date.now();
       setBroadcastNowMs(now);
-      if (computeLiveBroadcastRemainingSec(activeTarget.expiresAtMs, now) <= 0) {
-        window.clearInterval(intervalId);
+      if (computeLiveBroadcastRemainingSec(target.expiresAtMs, now) <= 0) {
+        window.clearInterval(id);
       }
     }, 1000);
-
-    return () => {
-      window.clearInterval(intervalId);
-    };
+    return () => window.clearInterval(id);
   }, [activeBroadcast, isVerifiedOwner, lastBeamedBroadcast, pinUnlocked]);
 
   const activeBroadcastRemainingSec = useMemo(() => {
@@ -709,81 +519,14 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
     return computeLiveBroadcastRemainingSec(target.expiresAtMs, broadcastNowMs);
   }, [activeBroadcast, broadcastNowMs, lastBeamedBroadcast]);
 
-  const sanitizedBroadcastPreview = useMemo(
-    () => sanitizeLiveBroadcastMessage(broadcastMessage),
-    [broadcastMessage],
-  );
-
-  const handleBeamLiveBroadcast = useCallback(async () => {
-    if (sendingBroadcast || !sanitizedBroadcastPreview) return;
-    setSendingBroadcast(true);
-    setBroadcastError(null);
-    try {
-      const sent = await sendLiveBroadcast({
-        message: sanitizedBroadcastPreview,
-        mood: broadcastMood,
-        confetti: broadcastConfetti,
-      });
-      setActiveBroadcast(sent);
-      setLastBeamedBroadcast(sent);
-      setBroadcastNowMs(Date.now());
-      setBroadcastMessage('');
-      showBroadcastToast('Beamed to Modino! ✨');
-    } catch (err) {
-      const summary = parseFirestoreErrorSummary(err);
-      setBroadcastError(
-        summary.detail || summary.label || 'Could not beam live broadcast. Check connection and try again.',
-      );
-    } finally {
-      setSendingBroadcast(false);
-    }
-  }, [
-    broadcastConfetti,
-    broadcastMood,
-    sanitizedBroadcastPreview,
-    sendingBroadcast,
-    showBroadcastToast,
-  ]);
-
-  const handleClearLiveBroadcast = useCallback(async () => {
-    if (clearingBroadcast) return;
-    setClearingBroadcast(true);
-    setBroadcastError(null);
-    try {
-      await clearActiveLiveBroadcast();
-      setActiveBroadcast(null);
-      setLastBeamedBroadcast(null);
-      showBroadcastToast('Active live broadcast cleared.');
-    } catch (err) {
-      const summary = parseFirestoreErrorSummary(err);
-      setBroadcastError(summary.detail || summary.label || 'Could not clear active live broadcast.');
-    } finally {
-      setClearingBroadcast(false);
-    }
-  }, [clearingBroadcast, showBroadcastToast]);
-
-  const handleSelectBroadcastPreset = useCallback((preset: string) => {
-    setBroadcastMessage(preset);
-    setBroadcastError(null);
-    window.requestAnimationFrame(() => {
-      broadcastTextareaRef.current?.focus();
-    });
-  }, []);
-
-  // Subscribe to Firestore site_visits ONLY after PIN 9876 AND verified owner auth
+  // Subscribe to site_visits (limit 100)
   useEffect(() => {
     if (!pinUnlocked || !isVerifiedOwner || !db) return;
-
     setLoadingVisits(true);
     setFeedError(null);
-
     let unsub: Unsubscribe | null = null;
     try {
-      const q = query(
-        collection(db, 'site_visits'),
-        orderBy('openedAtMs', 'desc'),
-        limit(50),
-      );
+      const q = query(collection(db, 'site_visits'), orderBy('openedAtMs', 'desc'), limit(100));
       unsub = onSnapshot(
         q,
         (snapshot) => {
@@ -865,19 +608,16 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
       setFeedError(info.error);
       setLoadingVisits(false);
     }
-
     return () => {
       if (unsub) unsub();
     };
   }, [pinUnlocked, isVerifiedOwner]);
 
-  // Subscribe to Firestore developer_reviews ONLY after PIN 9876 AND verified owner auth
+  // Subscribe to developer_reviews
   useEffect(() => {
     if (!pinUnlocked || !isVerifiedOwner || !db) return;
-
     setLoadingReviews(true);
     setReviewsError(null);
-
     let unsub: Unsubscribe | null = null;
     try {
       const q = query(
@@ -940,19 +680,16 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
       setReviewsError(info.error);
       setLoadingReviews(false);
     }
-
     return () => {
       if (unsub) unsub();
     };
   }, [pinUnlocked, isVerifiedOwner]);
 
-  // Subscribe to Firestore time_capsules ONLY after PIN 9876 AND verified owner auth
+  // Subscribe to time_capsules
   useEffect(() => {
     if (!pinUnlocked || !isVerifiedOwner || !db) return;
-
     setLoadingCapsules(true);
     setCapsulesError(null);
-
     let unsub: Unsubscribe | null = null;
     try {
       const q = query(
@@ -992,11 +729,7 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
           setCapsulesError(null);
         },
         (error) => {
-          const info = buildFirestoreErrorInfo(
-            error,
-            OperationType.LIST,
-            TIME_CAPSULE_COLLECTION,
-          );
+          const info = buildFirestoreErrorInfo(error, OperationType.LIST, TIME_CAPSULE_COLLECTION);
           setCapsulesError(info.error);
           setLoadingCapsules(false);
         },
@@ -1006,19 +739,16 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
       setCapsulesError(info.error);
       setLoadingCapsules(false);
     }
-
     return () => {
       if (unsub) unsub();
     };
   }, [pinUnlocked, isVerifiedOwner]);
 
-  // Subscribe to Firestore developer_voice_notes ONLY after PIN 9876 AND verified owner auth
+  // Subscribe to developer_voice_notes
   useEffect(() => {
     if (!pinUnlocked || !isVerifiedOwner || !db) return;
-
     setLoadingVoiceNotes(true);
     setVoiceNotesError(null);
-
     const unsub = subscribeToOwnerVoiceNotes(
       (rows) => {
         setVoiceNotes(rows);
@@ -1031,16 +761,175 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
         setLoadingVoiceNotes(false);
       },
     );
-
-    return () => {
-      unsub();
-    };
+    return () => unsub();
   }, [pinUnlocked, isVerifiedOwner]);
+
+  // Toast helpers
+  const showTapliFeedback = useCallback((text: string) => {
+    setTapliFeedback(text);
+    if (tapliFeedbackTimerRef.current !== null) window.clearTimeout(tapliFeedbackTimerRef.current);
+    tapliFeedbackTimerRef.current = window.setTimeout(() => {
+      setTapliFeedback(null);
+      tapliFeedbackTimerRef.current = null;
+    }, 3200);
+  }, []);
+
+  const showBroadcastToast = useCallback((text: string) => {
+    setBroadcastToast(text);
+    if (broadcastToastTimerRef.current !== null) window.clearTimeout(broadcastToastTimerRef.current);
+    broadcastToastTimerRef.current = window.setTimeout(() => {
+      setBroadcastToast(null);
+      broadcastToastTimerRef.current = null;
+    }, 3400);
+  }, []);
+
+  const showCleanToast = useCallback((text: string) => {
+    setCleanSlateToast(text);
+    if (cleanToastTimerRef.current !== null) window.clearTimeout(cleanToastTimerRef.current);
+    cleanToastTimerRef.current = window.setTimeout(() => {
+      setCleanSlateToast(null);
+      cleanToastTimerRef.current = null;
+    }, 3600);
+  }, []);
+
+  // Handlers
+  const handleSelectTab = useCallback((tab: AdminTabId) => {
+    setActiveTab(tab);
+    scrollContainerRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleRecheckTapli = useCallback(async () => {
+    if (!db || recheckingTapli) return;
+    setRecheckingTapli(true);
+    setTapliError(null);
+    try {
+      const snap = await getDoc(doc(db, TAPLI_COUNTER_COLLECTION, TAPLI_COUNTER_DOC_ID));
+      const raw = snap.exists() ? snap.data()?.totalTaplis : 0;
+      const val = typeof raw === 'number' && Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
+      setGlobalTaplis(val);
+      setTapliSyncedAtMs(Date.now());
+      showTapliFeedback(`Synced live: ${val.toLocaleString('en-IN')} taplis`);
+    } catch (err) {
+      const summary = parseFirestoreErrorSummary(err);
+      setTapliError(summary.detail || summary.label || 'Could not recheck Tapli counter.');
+    } finally {
+      setRecheckingTapli(false);
+    }
+  }, [recheckingTapli, showTapliFeedback]);
+
+  const handleSetExactTapli = useCallback(
+    async (targetCount: number) => {
+      if (!db || mutatingTapli) return;
+      setMutatingTapli(true);
+      setTapliError(null);
+      try {
+        const ref = doc(db, TAPLI_COUNTER_COLLECTION, TAPLI_COUNTER_DOC_ID);
+        const snap = await getDoc(ref);
+        const rawCurr = snap.exists() ? snap.data()?.totalTaplis : 0;
+        const curr =
+          typeof rawCurr === 'number' && Number.isFinite(rawCurr)
+            ? Math.max(0, Math.floor(rawCurr))
+            : 0;
+        const steps = buildTapliSetSteps(curr, targetCount);
+        for (const stepVal of steps) {
+          await setDoc(ref, {
+            totalTaplis: stepVal,
+            updatedAt: serverTimestamp(),
+            updatedAtMs: Date.now(),
+          });
+        }
+        setGlobalTaplis(targetCount);
+        setTapliSyncedAtMs(Date.now());
+        showTapliFeedback(`Tapli counter set to ${targetCount.toLocaleString('en-IN')}`);
+      } catch (err) {
+        const summary = parseFirestoreErrorSummary(err);
+        setTapliError(summary.detail || summary.label || 'Could not update Tapli counter.');
+      } finally {
+        setMutatingTapli(false);
+      }
+    },
+    [mutatingTapli, showTapliFeedback],
+  );
+
+  const handleResetTapliToZero = useCallback(async () => {
+    if (!db || mutatingTapli) return;
+    setMutatingTapli(true);
+    setTapliError(null);
+    try {
+      await setDoc(doc(db, TAPLI_COUNTER_COLLECTION, TAPLI_COUNTER_DOC_ID), {
+        totalTaplis: 0,
+        updatedAt: serverTimestamp(),
+        updatedAtMs: Date.now(),
+      });
+      setGlobalTaplis(0);
+      setTapliSyncedAtMs(Date.now());
+      showTapliFeedback('Global Tapli counter reset to 0');
+    } catch (err) {
+      const summary = parseFirestoreErrorSummary(err);
+      setTapliError(summary.detail || summary.label || 'Could not reset Tapli counter.');
+    } finally {
+      setMutatingTapli(false);
+    }
+  }, [mutatingTapli, showTapliFeedback]);
+
+  const handleQuickRefresh = useCallback(async () => {
+    if (refreshingAll) return;
+    setRefreshingAll(true);
+    try {
+      await Promise.all([
+        runDbDiagnostic(),
+        refreshOfflinePack(),
+        isVerifiedOwner && pinUnlocked ? handleRecheckTapli() : Promise.resolve(),
+      ]);
+    } finally {
+      setRefreshingAll(false);
+    }
+  }, [handleRecheckTapli, isVerifiedOwner, pinUnlocked, refreshOfflinePack, refreshingAll, runDbDiagnostic]);
+
+  const handleBeamLiveBroadcast = useCallback(async () => {
+    const sanitized = sanitizeLiveBroadcastMessage(broadcastMessage);
+    if (sendingBroadcast || !sanitized) return;
+    setSendingBroadcast(true);
+    setBroadcastError(null);
+    try {
+      const sent = await sendLiveBroadcast({
+        message: sanitized,
+        mood: broadcastMood,
+        confetti: broadcastConfetti,
+      });
+      setActiveBroadcast(sent);
+      setLastBeamedBroadcast(sent);
+      setBroadcastNowMs(Date.now());
+      setBroadcastMessage('');
+      showBroadcastToast('Beamed live to Modino! ✨');
+    } catch (err) {
+      const summary = parseFirestoreErrorSummary(err);
+      setBroadcastError(summary.detail || summary.label || 'Could not send live broadcast.');
+    } finally {
+      setSendingBroadcast(false);
+    }
+  }, [broadcastConfetti, broadcastMessage, broadcastMood, sendingBroadcast, showBroadcastToast]);
+
+  const handleClearLiveBroadcast = useCallback(async () => {
+    if (clearingBroadcast) return;
+    setClearingBroadcast(true);
+    setBroadcastError(null);
+    try {
+      await clearActiveLiveBroadcast();
+      setActiveBroadcast(null);
+      setLastBeamedBroadcast(null);
+      showBroadcastToast('Active live broadcast cleared.');
+    } catch (err) {
+      const summary = parseFirestoreErrorSummary(err);
+      setBroadcastError(summary.detail || summary.label || 'Could not clear live broadcast.');
+    } finally {
+      setClearingBroadcast(false);
+    }
+  }, [clearingBroadcast, showBroadcastToast]);
 
   const handleLoadAndPlayVoiceNote = useCallback(
     async (note: VoiceNoteMetaRecord) => {
-      if (loadingVoiceAudioId === note.noteId) return;
-      if (loadedVoiceUrlsRef.current[note.noteId]) return;
+      if (loadingVoiceAudioId === note.noteId || loadedVoiceUrlsRef.current[note.noteId]) return;
       setLoadingVoiceAudioId(note.noteId);
       setVoiceNotesError(null);
       try {
@@ -1075,7 +964,6 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
             return next;
           });
         }
-        setConfirmDeleteVoiceId((curr) => (curr === noteId ? null : curr));
       } catch (error) {
         const info = buildFirestoreErrorInfo(
           error,
@@ -1090,8 +978,182 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
     [deletingVoiceId],
   );
 
-  const reviewSummary = useMemo(() => computeDeveloperReviewSummary(reviews), [reviews]);
+  const handleDeleteSession = useCallback(
+    async (sessionId: string) => {
+      if (!db || deletingSessionId) return;
+      setDeletingSessionId(sessionId);
+      setFeedError(null);
+      try {
+        const eventsSnap = await getDocs(collection(db, 'site_visits', sessionId, 'events'));
+        if (!eventsSnap.empty) {
+          const docs = eventsSnap.docs;
+          for (let i = 0; i < docs.length; i += 400) {
+            const batch = writeBatch(db);
+            for (const d of docs.slice(i, i + 400)) batch.delete(d.ref);
+            await batch.commit();
+          }
+        }
+        await deleteDoc(doc(db, 'site_visits', sessionId));
+        setExpandedSessionId((curr) => (curr === sessionId ? null : curr));
+      } catch (error) {
+        const info = buildFirestoreErrorInfo(error, OperationType.DELETE, `site_visits/${sessionId}`);
+        setFeedError(info.error);
+      } finally {
+        setDeletingSessionId(null);
+      }
+    },
+    [deletingSessionId],
+  );
 
+  const handleDeleteReview = useCallback(
+    async (reviewId: string) => {
+      if (!db || deletingReviewId) return;
+      setDeletingReviewId(reviewId);
+      setReviewsError(null);
+      try {
+        await deleteDoc(doc(db, DEVELOPER_REVIEW_COLLECTION, reviewId));
+      } catch (error) {
+        const info = buildFirestoreErrorInfo(
+          error,
+          OperationType.DELETE,
+          `${DEVELOPER_REVIEW_COLLECTION}/${reviewId}`,
+        );
+        setReviewsError(info.error);
+      } finally {
+        setDeletingReviewId(null);
+      }
+    },
+    [deletingReviewId],
+  );
+
+  const handleDeleteCapsule = useCallback(
+    async (capsuleId: string) => {
+      if (!db || deletingCapsuleId) return;
+      setDeletingCapsuleId(capsuleId);
+      setCapsulesError(null);
+      try {
+        await deleteDoc(doc(db, TIME_CAPSULE_COLLECTION, capsuleId));
+      } catch (error) {
+        const info = buildFirestoreErrorInfo(
+          error,
+          OperationType.DELETE,
+          `${TIME_CAPSULE_COLLECTION}/${capsuleId}`,
+        );
+        setCapsulesError(info.error);
+      } finally {
+        setDeletingCapsuleId(null);
+      }
+    },
+    [deletingCapsuleId],
+  );
+
+  const handleRunSelectiveCleanSlate = useCallback(
+    async (selection: CleanSlateSelection) => {
+      if (!db || runningCleanSlate) return;
+      setRunningCleanSlate(true);
+      setCleanSlateError(null);
+      const completed: string[] = [];
+
+      try {
+        if (selection.visits) {
+          const visitsSnap = await getDocs(collection(db, 'site_visits'));
+          for (const visitDoc of visitsSnap.docs) {
+            const eventsSnap = await getDocs(
+              collection(db, 'site_visits', visitDoc.id, 'events'),
+            );
+            const eventDocs = eventsSnap.docs;
+            for (let i = 0; i < eventDocs.length; i += 400) {
+              const batch = writeBatch(db);
+              for (const evDoc of eventDocs.slice(i, i + 400)) batch.delete(evDoc.ref);
+              await batch.commit();
+            }
+            await deleteDoc(visitDoc.ref);
+          }
+          setExpandedSessionId(null);
+          completed.push(`${visitsSnap.docs.length} visits`);
+        }
+
+        if (selection.tapli) {
+          await setDoc(doc(db, TAPLI_COUNTER_COLLECTION, TAPLI_COUNTER_DOC_ID), {
+            totalTaplis: 0,
+            updatedAt: serverTimestamp(),
+            updatedAtMs: Date.now(),
+          });
+          setGlobalTaplis(0);
+          completed.push('Taplis→0');
+        }
+
+        if (selection.reviews) {
+          const snap = await getDocs(collection(db, DEVELOPER_REVIEW_COLLECTION));
+          const docs = snap.docs;
+          for (let i = 0; i < docs.length; i += 400) {
+            const batch = writeBatch(db);
+            for (const d of docs.slice(i, i + 400)) batch.delete(d.ref);
+            await batch.commit();
+          }
+          completed.push(`${docs.length} reviews`);
+        }
+
+        if (selection.voiceNotes) {
+          const count = await wipeAllOwnerVoiceNotes();
+          Object.values(loadedVoiceUrlsRef.current).forEach((url) => {
+            try {
+              URL.revokeObjectURL(url);
+            } catch {
+              // ignore
+            }
+          });
+          loadedVoiceUrlsRef.current = {};
+          setLoadedVoiceAudioUrls({});
+          completed.push(`${count} voice notes`);
+        }
+
+        if (selection.capsules) {
+          const snap = await getDocs(collection(db, TIME_CAPSULE_COLLECTION));
+          const docs = snap.docs;
+          for (let i = 0; i < docs.length; i += 400) {
+            const batch = writeBatch(db);
+            for (const d of docs.slice(i, i + 400)) batch.delete(d.ref);
+            await batch.commit();
+          }
+          completed.push(`${docs.length} capsules`);
+        }
+
+        showCleanToast(
+          completed.length > 0 ? `Cleared: ${completed.join(', ')}` : 'Nothing selected',
+        );
+      } catch (error) {
+        const parsed = parseFirestoreErrorSummary(error);
+        setCleanSlateError(parsed.detail || parsed.label || 'Clean slate operation failed.');
+      } finally {
+        setRunningCleanSlate(false);
+      }
+    },
+    [runningCleanSlate, showCleanToast],
+  );
+
+  const handleDownloadSnapshotJson = useCallback(() => {
+    const payload = buildAdminSnapshotExport({
+      exportedAtMs: Date.now(),
+      globalTaplis,
+      visits,
+      reviews,
+      voiceNotes,
+      capsules,
+    });
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `morgan-admin-snapshot-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showCleanToast('Snapshot JSON downloaded');
+  }, [capsules, globalTaplis, reviews, showCleanToast, visits, voiceNotes]);
+
+  // PIN + Auth handlers
   const submitPin = useCallback((fourDigits: string) => {
     if (evaluateOwnerPin(fourDigits)) {
       setPinError(null);
@@ -1100,9 +1162,7 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
     }
     setPinError('Incorrect owner PIN');
     setShakeCount((n) => n + 1);
-    if (resetPinTimerRef.current !== null) {
-      window.clearTimeout(resetPinTimerRef.current);
-    }
+    if (resetPinTimerRef.current !== null) window.clearTimeout(resetPinTimerRef.current);
     resetPinTimerRef.current = window.setTimeout(() => {
       setPinDigits('');
       resetPinTimerRef.current = null;
@@ -1114,9 +1174,7 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
       const cleaned = raw.replace(/\D/g, '').slice(0, 4);
       setPinError(null);
       setPinDigits(cleaned);
-      if (cleaned.length === 4) {
-        submitPin(cleaned);
-      }
+      if (cleaned.length === 4) submitPin(cleaned);
     },
     [submitPin],
   );
@@ -1133,10 +1191,17 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
         setPinError(null);
         return;
       }
-      if (pinDigits.length >= 4) return;
-      handleDigitChange(pinDigits + key);
+      setPinError(null);
+      setPinDigits((prev) => {
+        if (prev.length >= 4) return prev;
+        const next = (prev + key).replace(/\D/g, '').slice(0, 4);
+        if (next.length === 4) {
+          window.queueMicrotask(() => submitPin(next));
+        }
+        return next;
+      });
     },
-    [pinDigits, handleDigitChange],
+    [submitPin],
   );
 
   const handleGoogleSignIn = useCallback(async () => {
@@ -1169,191 +1234,13 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
     if (!unauthorizedHost || typeof navigator === 'undefined' || !navigator.clipboard) return;
     void navigator.clipboard.writeText(unauthorizedHost).then(() => {
       setCopiedDomain(true);
-      if (copiedDomainTimerRef.current !== null) {
-        window.clearTimeout(copiedDomainTimerRef.current);
-      }
+      if (copiedDomainTimerRef.current !== null) window.clearTimeout(copiedDomainTimerRef.current);
       copiedDomainTimerRef.current = window.setTimeout(() => {
         setCopiedDomain(false);
         copiedDomainTimerRef.current = null;
       }, 2000);
     });
   }, [unauthorizedHost]);
-
-  const handleDeleteSession = useCallback(async (sessionId: string) => {
-    if (!db || deletingSessionId) return;
-    setDeletingSessionId(sessionId);
-    setFeedError(null);
-    try {
-      const eventsSnap = await getDocs(collection(db, 'site_visits', sessionId, 'events'));
-      if (!eventsSnap.empty) {
-        const docs = eventsSnap.docs;
-        for (let i = 0; i < docs.length; i += 400) {
-          const batch = writeBatch(db);
-          for (const d of docs.slice(i, i + 400)) {
-            batch.delete(d.ref);
-          }
-          await batch.commit();
-        }
-      }
-      await deleteDoc(doc(db, 'site_visits', sessionId));
-      setExpandedSessionId((curr) => (curr === sessionId ? null : curr));
-    } catch (error) {
-      const info = buildFirestoreErrorInfo(error, OperationType.DELETE, `site_visits/${sessionId}`);
-      setFeedError(info.error);
-    } finally {
-      setDeletingSessionId(null);
-    }
-  }, [deletingSessionId]);
-
-  const handleDeleteReview = useCallback(
-    async (reviewId: string) => {
-      if (!db || deletingReviewId) return;
-      setDeletingReviewId(reviewId);
-      setReviewsError(null);
-      try {
-        await deleteDoc(doc(db, DEVELOPER_REVIEW_COLLECTION, reviewId));
-        setConfirmDeleteReviewId((curr) => (curr === reviewId ? null : curr));
-      } catch (error) {
-        const info = buildFirestoreErrorInfo(
-          error,
-          OperationType.DELETE,
-          `${DEVELOPER_REVIEW_COLLECTION}/${reviewId}`,
-        );
-        setReviewsError(info.error);
-      } finally {
-        setDeletingReviewId(null);
-      }
-    },
-    [deletingReviewId],
-  );
-
-  const showCleanToast = useCallback((message: string) => {
-    setCleanSlateToast(message);
-    if (cleanToastTimerRef.current !== null) {
-      window.clearTimeout(cleanToastTimerRef.current);
-    }
-    cleanToastTimerRef.current = window.setTimeout(() => {
-      setCleanSlateToast(null);
-      cleanToastTimerRef.current = null;
-    }, 3200);
-  }, []);
-
-  const handleDeleteCapsule = useCallback(
-    async (capsuleId: string) => {
-      if (!db || deletingCapsuleId) return;
-      setDeletingCapsuleId(capsuleId);
-      setCapsulesError(null);
-      try {
-        await deleteDoc(doc(db, TIME_CAPSULE_COLLECTION, capsuleId));
-        setConfirmDeleteCapsuleId((curr) => (curr === capsuleId ? null : curr));
-      } catch (error) {
-        const info = buildFirestoreErrorInfo(
-          error,
-          OperationType.DELETE,
-          `${TIME_CAPSULE_COLLECTION}/${capsuleId}`,
-        );
-        setCapsulesError(info.error);
-      } finally {
-        setDeletingCapsuleId(null);
-      }
-    },
-    [deletingCapsuleId],
-  );
-
-  const handleRunCleanSlateAction = useCallback(
-    async (action: 'tapli' | 'reviews' | 'visits' | 'capsules' | 'voice_notes') => {
-      if (!db || runningCleanAction) return;
-      setRunningCleanAction(action);
-      try {
-        if (action === 'tapli') {
-          await setDoc(doc(db, 'site_config', 'tapli_counter'), {
-            totalTaplis: 0,
-            updatedAt: serverTimestamp(),
-            updatedAtMs: Date.now(),
-          });
-          showCleanToast('Tapli counter reset to 0');
-        } else if (action === 'reviews') {
-          const snap = await getDocs(collection(db, DEVELOPER_REVIEW_COLLECTION));
-          const docs = snap.docs;
-          for (let i = 0; i < docs.length; i += 400) {
-            const batch = writeBatch(db);
-            for (const d of docs.slice(i, i + 400)) {
-              batch.delete(d.ref);
-            }
-            await batch.commit();
-          }
-          showCleanToast(`Deleted ${docs.length} test ${docs.length === 1 ? 'review' : 'reviews'}`);
-        } else if (action === 'capsules') {
-          const snap = await getDocs(collection(db, TIME_CAPSULE_COLLECTION));
-          const docs = snap.docs;
-          for (let i = 0; i < docs.length; i += 400) {
-            const batch = writeBatch(db);
-            for (const d of docs.slice(i, i + 400)) {
-              batch.delete(d.ref);
-            }
-            await batch.commit();
-          }
-          showCleanToast(
-            `Deleted ${docs.length} test ${docs.length === 1 ? 'capsule' : 'capsules'}`,
-          );
-        } else if (action === 'voice_notes') {
-          const count = await wipeAllOwnerVoiceNotes();
-          Object.values(loadedVoiceUrlsRef.current).forEach((url) => {
-            try {
-              URL.revokeObjectURL(url);
-            } catch {
-              // ignore
-            }
-          });
-          loadedVoiceUrlsRef.current = {};
-          setLoadedVoiceAudioUrls({});
-          setAllowVoiceNotesCleanReset(false);
-          showCleanToast(`Deleted ${count} test voice ${count === 1 ? 'note' : 'notes'}`);
-        } else if (action === 'visits') {
-          const visitsSnap = await getDocs(collection(db, 'site_visits'));
-          for (const visitDoc of visitsSnap.docs) {
-            const eventsSnap = await getDocs(
-              collection(db, 'site_visits', visitDoc.id, 'events'),
-            );
-            const eventDocs = eventsSnap.docs;
-            for (let i = 0; i < eventDocs.length; i += 400) {
-              const batch = writeBatch(db);
-              for (const evDoc of eventDocs.slice(i, i + 400)) {
-                batch.delete(evDoc.ref);
-              }
-              await batch.commit();
-            }
-            await deleteDoc(visitDoc.ref);
-          }
-          setExpandedSessionId(null);
-          showCleanToast(
-            `Deleted ${visitsSnap.docs.length} test ${visitsSnap.docs.length === 1 ? 'visit' : 'visits'}`,
-          );
-        }
-        setConfirmCleanAction(null);
-      } catch (error) {
-        const path =
-          action === 'tapli'
-            ? 'site_config/tapli_counter'
-            : action === 'reviews'
-              ? DEVELOPER_REVIEW_COLLECTION
-              : action === 'capsules'
-                ? TIME_CAPSULE_COLLECTION
-                : action === 'voice_notes'
-                  ? VOICE_NOTES_COLLECTION
-                  : 'site_visits';
-        const info = buildFirestoreErrorInfo(
-          error,
-          action === 'tapli' ? OperationType.WRITE : OperationType.DELETE,
-          path,
-        );
-        setFeedError(info.error);
-      } finally {
-        setRunningCleanAction(null);
-      }
-    },
-    [runningCleanAction, showCleanToast],
-  );
 
   const handleSwitchAccount = useCallback(async () => {
     if (!auth) return;
@@ -1373,7 +1260,15 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
     });
   }, []);
 
-  const summary = useMemo(() => computeDashboardSummary(visits), [visits]);
+  const herReviews = useMemo(() => {
+    const herIds = new Set(herVisits.map((v) => v.sessionId));
+    return reviews.filter((r) => herIds.has(r.sessionId) || r.deviceType === 'Tablet');
+  }, [herVisits, reviews]);
+
+  const herTapliBreakdown = useMemo(
+    () => computeHerTapliBreakdown(herEvents, herReviews),
+    [herEvents, herReviews],
+  );
 
   const diagnosticBadge = useMemo(() => {
     if (feedError) {
@@ -1381,111 +1276,194 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
       return {
         status: 'error' as const,
         label: parsed.label,
-        detail: `${parsed.detail} · Project: ${firebaseProjectId} · DB: ${firebaseDatabaseId}`,
+        detail: `${parsed.detail} · ${firebaseProjectId} (${firebaseDatabaseId})`,
       };
     }
     return {
       status: dbDiagnostic.status,
-      label: dbDiagnostic.label,
-      detail: `${dbDiagnostic.detail} · Project: ${dbDiagnostic.projectId} · DB: ${dbDiagnostic.databaseId}`,
+      label: dbDiagnostic.status === 'connected' ? 'Connected' : dbDiagnostic.label,
+      detail: `${dbDiagnostic.detail} · ${dbDiagnostic.projectId} (${dbDiagnostic.databaseId})`,
     };
   }, [dbDiagnostic, feedError]);
+
+  const ratingsNotesTotal = reviews.length + voiceNotes.length + capsules.length;
+
+  const TABS: readonly {
+    id: AdminTabId;
+    label: string;
+    icon: typeof LayoutDashboard;
+    badge?: number;
+    highlight?: boolean;
+  }[] = [
+    { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+    {
+      id: 'her_tablet',
+      label: 'Her Tablet ✨',
+      icon: Tablet,
+      badge: herVisits.length,
+      highlight: true,
+    },
+    {
+      id: 'ratings_notes',
+      label: 'Ratings & Notes',
+      icon: MessageSquareHeart,
+      badge: ratingsNotesTotal,
+    },
+    { id: 'tapli_controls', label: 'Tapli & Controls', icon: Zap },
+    { id: 'all_visits', label: 'All Visits', icon: ListFilter, badge: visits.length },
+    { id: 'admin_tools', label: 'Admin Tools', icon: Wrench },
+  ];
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Owner Live Analytics Dashboard"
+      aria-label="Morgan Admin Command Center"
       data-testid="owner-analytics-dashboard"
-      className="fixed inset-0 z-[20000] flex flex-col overflow-hidden bg-[#0E0A12] text-[#FAF3EA]"
+      className="owner-admin-portal fixed inset-0 z-[20000] flex h-[100dvh] flex-col overflow-hidden bg-[#110B14] text-[#FAF4F7]"
     >
-      {/* Top Bar */}
-      <header className="flex shrink-0 items-center justify-between gap-3 border-b border-[#E6C690]/20 bg-[#150F1A] px-4 py-3.5 sm:px-6">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#E6C690]/30 bg-[#E6C690]/10 text-[#E6C690]">
-            <Activity className="h-4 w-4" aria-hidden="true" />
+      {/* Pinned 56px Slim Top Header */}
+      <header className="flex h-[56px] shrink-0 items-center justify-between gap-2 border-b border-[#F4B2CE]/14 bg-[#160E1B] px-3 sm:px-5">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+          <div className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[#F06A98]/40 bg-[#F06A98]/15 text-[#F06A98] sm:flex">
+            <Activity className="h-3.5 w-3.5" aria-hidden="true" />
           </div>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="font-display text-base font-semibold tracking-tight text-[#FAF3EA] sm:text-lg">
-                Owner Live Insights
-              </h1>
-              {pinUnlocked && isVerifiedOwner && (
-                <span
-                  data-testid="dashboard-live-badge"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-emerald-300"
-                >
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  LIVE
-                </span>
-              )}
-              <button
-                type="button"
-                data-testid="firestore-diagnostic-badge"
-                data-status={diagnosticBadge.status}
-                onClick={() => void runDbDiagnostic()}
-                title={`${diagnosticBadge.detail} (click to re-test)`}
-                className={`inline-flex max-w-[230px] cursor-pointer items-center gap-1.5 truncate rounded-full border px-2 py-0.5 text-[10px] font-semibold tracking-wide transition-colors ${
-                  diagnosticBadge.status === 'connected'
-                    ? 'border-emerald-400/35 bg-emerald-500/12 text-emerald-300 hover:bg-emerald-500/20'
-                    : diagnosticBadge.status === 'checking'
-                      ? 'border-[#E6C690]/30 bg-[#E6C690]/10 text-[#E6C690] hover:bg-[#E6C690]/18'
-                      : 'border-rose-400/45 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
-                }`}
+          <div className="flex min-w-0 items-center gap-1.5">
+            <h1 className="whitespace-nowrap text-[14px] font-bold tracking-tight text-[#FAF4F7] sm:text-base">
+              Morgan Admin
+            </h1>
+            {pinUnlocked && isVerifiedOwner && (
+              <span
+                data-testid="dashboard-live-badge"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#34D399]/35 bg-[#34D399]/12 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-[#34D399]"
               >
-                <span
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                    diagnosticBadge.status === 'connected'
-                      ? 'bg-emerald-400'
-                      : diagnosticBadge.status === 'checking'
-                        ? 'bg-[#E6C690] animate-pulse'
-                        : 'bg-rose-400'
-                  }`}
-                />
-                <span className="truncate">
-                  {diagnosticBadge.status === 'connected'
-                    ? 'Connected'
-                    : diagnosticBadge.label}
-                </span>
-              </button>
-            </div>
-            <p className="text-[11px] text-[#A998B0]">
-              Live Firestore visitor telemetry &amp; interaction stream
-            </p>
+                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#34D399]" />
+                LIVE
+              </span>
+            )}
           </div>
+          <button
+            type="button"
+            data-testid="admin-quick-refresh-btn"
+            onClick={() => void handleQuickRefresh()}
+            title="Refresh live diagnostics & counters"
+            aria-label="Refresh dashboard"
+            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/12 bg-white/[0.04] text-[#B9A3B3] transition-colors hover:border-[#F3C969]/45 hover:text-[#FAF4F7]"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 ${refreshingAll ? 'animate-spin text-[#F3C969]' : ''}`}
+              aria-hidden="true"
+            />
+          </button>
         </div>
 
-        <button
-          type="button"
-          data-testid="close-dashboard-btn"
-          onClick={onClose}
-          className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-[#E6C690]/30 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-[#FAF3EA] transition-colors hover:bg-white/12 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E6C690]"
-        >
-          <span className="sm:hidden">Close</span>
-          <span className="hidden sm:inline">Close Dashboard</span>
-          <X className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {/* Compact Offline Pack Diagnostic Pill */}
+          <span
+            data-testid="admin-offline-pack-pill"
+            title="Cached PWA offline assets on this browser"
+            className="inline-flex items-center gap-1 rounded-full border border-[#F4B2CE]/18 bg-[#1B1220] px-2 py-1 font-mono text-[10px] font-semibold tabular-nums text-[#B9A3B3] sm:px-2.5 sm:text-[10.5px]"
+          >
+            <HardDrive
+              className={`h-3 w-3 shrink-0 ${offlinePack.ready ? 'text-[#34D399]' : 'text-[#F3C969]'}`}
+              aria-hidden="true"
+            />
+            <span>
+              Offline:{' '}
+              <strong className="text-[#FAF4F7]">
+                {offlinePack.totalCount > 0
+                  ? `${offlinePack.cachedCount}/${offlinePack.totalCount}`
+                  : 'OK'}
+              </strong>
+            </span>
+          </span>
+
+          <button
+            type="button"
+            data-testid="close-dashboard-btn"
+            aria-label="Close Admin Dashboard"
+            onClick={onClose}
+            className="inline-flex h-8 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-full border border-[#F4B2CE]/25 bg-white/[0.05] px-2.5 text-xs font-semibold text-[#FAF4F7] transition-colors hover:border-[#F06A98]/50 hover:bg-white/[0.1] sm:px-3"
+          >
+            <span className="hidden sm:inline">Close</span>
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
       </header>
 
-      {/* Main Content */}
+      {/* Sticky Horizontal Scrollable Pill Tab Bar (Verified Owner Only) */}
+      {pinUnlocked && authReady && isVerifiedOwner && (
+        <nav
+          aria-label="Admin command center tabs"
+          data-testid="admin-tab-bar"
+          className="shrink-0 border-b border-[#F4B2CE]/14 bg-[#140C18] px-3 py-2 sm:px-5"
+        >
+          <div className="mx-auto flex max-w-[960px] items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  data-testid={`admin-nav-${tab.id}`}
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => handleSelectTab(tab.id)}
+                  className={`inline-flex shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-[11.5px] font-semibold transition-all ${
+                    isActive
+                      ? tab.highlight
+                        ? 'border-[#F06A98] bg-gradient-to-r from-[#F06A98]/28 to-[#F3C969]/22 text-[#FAF4F7]'
+                        : 'border-[#F06A98]/70 bg-[#F06A98]/20 text-[#FAF4F7]'
+                      : 'border-[#F4B2CE]/12 bg-[#1B1220] text-[#B9A3B3] hover:border-[#F4B2CE]/30 hover:text-[#FAF4F7]'
+                  }`}
+                >
+                  <Icon
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      isActive
+                        ? tab.highlight
+                          ? 'text-[#F3C969]'
+                          : 'text-[#F06A98]'
+                        : 'text-[#B9A3B3]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>{tab.label}</span>
+                  {typeof tab.badge === 'number' && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                        isActive
+                          ? 'bg-black/30 text-[#FAF4F7]'
+                          : 'bg-white/[0.06] text-[#B9A3B3]'
+                      }`}
+                    >
+                      {tab.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
+
+      {/* Single Scrollable Viewport */}
       <div
-        className="flex-1 overflow-y-auto overscroll-contain px-4 py-6 sm:px-6"
-        style={{ paddingBottom: 'calc(24px + var(--safe-bottom))' }}
+        ref={scrollContainerRef}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-4 sm:px-5 sm:py-5"
+        style={{ paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))' }}
       >
         {!pinUnlocked ? (
           /* Step 1: 4-Digit Owner PIN Gate (9876) */
           <div
             data-testid="dashboard-pin-gate"
-            className="mx-auto mt-4 flex w-full max-w-[min(92vw,440px)] flex-col items-center rounded-3xl border border-[#E6C690]/25 bg-[#17111B] p-6 sm:p-8 text-center shadow-2xl sm:mt-10"
+            className="mx-auto mt-4 flex w-full max-w-[min(92vw,420px)] flex-col items-center rounded-3xl border border-[#F4B2CE]/20 bg-[#1B1220] p-6 text-center sm:mt-8 sm:p-7"
           >
-            <div className="flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-full border border-[#E6C690]/35 bg-[#E6C690]/10 text-[#E6C690]">
-              <Lock className="h-5 w-5 sm:h-6 sm:w-6" aria-hidden="true" />
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#F06A98]/35 bg-[#F06A98]/15 text-[#F06A98]">
+              <Lock className="h-5 w-5" aria-hidden="true" />
             </div>
-            <h2 className="font-display mt-3.5 text-xl sm:text-2xl font-semibold text-[#FAF3EA]">
-              Owner Verification
-            </h2>
-            <p className="mt-1 text-xs sm:text-sm text-[#A998B0]">
-              Enter your 4 digit owner PIN to unlock live analytics.
+            <h2 className="mt-3.5 text-xl font-bold text-[#FAF4F7]">Owner Verification</h2>
+            <p className="mt-1 text-xs text-[#B9A3B3]">
+              Enter your 4 digit owner PIN to unlock the Command Center.
             </p>
 
             {/* Hidden numeric input + 4 PIN dots */}
@@ -1517,8 +1495,8 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
                         pinError
                           ? 'border-rose-400/70 bg-rose-500/15 text-rose-300'
                           : filled
-                            ? 'border-[#E6C690] bg-[#E6C690]/18 text-[#FAF3EA]'
-                            : 'border-[#E6C690]/25 bg-white/[0.03] text-[#A998B0]'
+                            ? 'border-[#F06A98] bg-[#F06A98]/22 text-[#FAF4F7]'
+                            : 'border-[#F4B2CE]/20 bg-[#110B14] text-[#B9A3B3]'
                       }`}
                     >
                       {filled ? '•' : ''}
@@ -1540,8 +1518,8 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
               )}
             </div>
 
-            {/* 3x4 Keypad */}
-            <div className="grid w-full max-w-[280px] grid-cols-3 gap-2.5 sm:gap-3">
+            {/* 3×4 Keypad */}
+            <div className="grid w-full max-w-[270px] grid-cols-3 gap-2.5">
               {PIN_KEYS.map((key) => (
                 <button
                   key={key}
@@ -1555,10 +1533,10 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
                         ? 'Clear PIN'
                         : `Owner PIN digit ${key}`
                   }
-                  className={`flex h-13 sm:h-14 w-full cursor-pointer items-center justify-center rounded-full border text-base sm:text-lg font-medium transition-colors active:scale-95 ${
+                  className={`flex h-13 w-full cursor-pointer items-center justify-center rounded-full border text-base font-semibold transition-colors active:scale-95 ${
                     key === 'CLEAR' || key === 'BACK'
-                      ? 'border-transparent bg-transparent text-xs sm:text-sm font-semibold text-[#D7B57E] hover:bg-white/5'
-                      : 'border-[#E6C690]/22 bg-white/[0.03] text-[#FAF3EA] hover:border-[#E6C690]/55 hover:bg-[#E6C690]/10'
+                      ? 'border-transparent bg-transparent text-xs font-semibold text-[#F3C969] hover:bg-white/[0.05]'
+                      : 'border-[#F4B2CE]/18 bg-[#110B14] text-[#FAF4F7] hover:border-[#F06A98]/55 hover:bg-[#F06A98]/12'
                   }`}
                 >
                   {key === 'BACK' ? (
@@ -1573,48 +1551,52 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
             </div>
           </div>
         ) : !authReady ? (
-          <div className="mx-auto mt-16 max-w-md text-center text-sm text-[#C7B8CC]">
+          <div className="mx-auto mt-16 max-w-md text-center text-sm text-[#B9A3B3]">
             Checking owner session...
           </div>
         ) : !isVerifiedOwner ? (
-          /* Step 2: Firebase Owner Google Sign-In Gate (enforces PII-safe Firestore rules) */
+          /* Step 2: Verified Owner Google Sign-In Gate */
           <div
             data-testid="dashboard-auth-gate"
-            className="mx-auto mt-8 flex w-full max-w-lg flex-col items-center rounded-3xl border border-[#E6C690]/25 bg-[#17111B] p-6 sm:p-8 text-center shadow-2xl"
+            className="mx-auto mt-6 flex w-full max-w-md flex-col items-center rounded-3xl border border-[#F4B2CE]/20 bg-[#1B1220] p-6 text-center sm:mt-10 sm:p-7"
           >
-            <div className="flex h-12 w-12 items-center justify-center rounded-full border border-emerald-400/35 bg-emerald-500/12 text-emerald-300">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#34D399]/35 bg-[#34D399]/12 text-[#34D399]">
               <ShieldCheck className="h-6 w-6" aria-hidden="true" />
             </div>
-            <h2 className="font-display mt-4 text-xl font-semibold text-[#FAF3EA]">
-              PIN Accepted &middot; Sign In as Owner
+            <h2 className="mt-4 text-lg font-bold text-[#FAF4F7]">
+              PIN Accepted · Sign In as Owner
             </h2>
-            <p className="mt-2 text-xs leading-relaxed text-[#C7B8CC]">
-              Visitor IP addresses, locations, and device telemetry are protected by Firestore
-              Security Rules so only your verified owner account can read them.
+            <p className="mt-1.5 text-xs leading-relaxed text-[#B9A3B3]">
+              Visitor telemetry, voice notes, reviews, and live broadcast controls are locked by Firestore Security Rules to your verified Google owner account.
             </p>
 
             {authUser && !isVerifiedOwner && (
-              <div className="mt-4 w-full rounded-xl border border-amber-400/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
-                Currently signed in as <strong>{authUser.email ?? 'Unknown account'}</strong>.
-                Please sign in with the authorized owner account.
+              <div className="mt-4 w-full rounded-xl border border-amber-400/35 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+                Signed in as <strong>{authUser.email ?? 'Unknown account'}</strong>. Please switch to an authorized owner email.
               </div>
             )}
 
             {authError && (
-              <div className="mt-3 w-full space-y-2 rounded-xl border border-rose-400/30 bg-rose-500/10 px-3.5 py-2.5 text-left text-xs text-rose-200">
+              <div className="mt-3 w-full space-y-2 rounded-xl border border-rose-400/35 bg-rose-500/10 px-3.5 py-2.5 text-left text-xs text-rose-200">
                 <p className="font-medium">{authError}</p>
                 {unauthorizedHost && (
-                  <div className="space-y-2 border-t border-rose-300/20 pt-2 text-[11px] leading-relaxed text-[#E6D9EA]">
+                  <div className="space-y-2 border-t border-rose-300/20 pt-2 text-[11px] text-[#FAF4F7]">
                     <p>
-                      Domain <code className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-[#E6C690]">{unauthorizedHost}</code>{' '}
-                      is not yet in Authorized Domains for project{' '}
-                      <code className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-[#E6C690]">{firebaseProjectId}</code>.
+                      Add{' '}
+                      <code className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-[#F3C969]">
+                        {unauthorizedHost}
+                      </code>{' '}
+                      to Authorized Domains for{' '}
+                      <code className="rounded bg-black/40 px-1.5 py-0.5 font-mono text-[#F3C969]">
+                        {firebaseProjectId}
+                      </code>
+                      .
                     </p>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         onClick={handleCopyUnauthorizedHost}
-                        className="cursor-pointer rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold text-[#FAF3EA] hover:bg-white/15"
+                        className="cursor-pointer rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[11px] font-semibold text-[#FAF4F7]"
                       >
                         {copiedDomain ? 'Copied Domain' : 'Copy Domain'}
                       </button>
@@ -1622,9 +1604,9 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
                         href={`https://console.firebase.google.com/project/${firebaseProjectId}/authentication/settings`}
                         target="_blank"
                         rel="noreferrer"
-                        className="rounded-full border border-[#E6C690]/40 bg-[#E6C690]/15 px-3 py-1 text-[11px] font-semibold text-[#F0D5A0] hover:bg-[#E6C690]/25"
+                        className="rounded-full border border-[#F3C969]/40 bg-[#F3C969]/15 px-3 py-1 text-[11px] font-semibold text-[#F3C969]"
                       >
-                        Open Authorized Domains &rarr;
+                        Open Authorized Domains →
                       </a>
                     </div>
                   </div>
@@ -1638,9 +1620,9 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
                 data-testid="dashboard-google-signin-btn"
                 disabled={signingIn}
                 onClick={() => void handleGoogleSignIn()}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#E6C690]/60 bg-gradient-to-b from-[#E6C690] to-[#C29A5B] px-5 py-2.5 text-xs font-bold text-[#140B12] shadow-lg transition-transform hover:brightness-105 active:scale-97 disabled:opacity-60"
+                className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-gradient-to-r from-[#F06A98] to-[#D94B7D] px-5 py-2.5 text-xs font-bold text-white transition-all hover:brightness-110 disabled:opacity-60"
               >
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+                <Sparkles className="h-4 w-4" aria-hidden="true" />
                 <span>{signingIn ? 'Signing in...' : 'Sign in with Google'}</span>
               </button>
 
@@ -1648,7 +1630,7 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
                 <button
                   type="button"
                   onClick={() => void handleSwitchAccount()}
-                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-4 py-2.5 text-xs font-semibold text-[#E8DCEB] hover:bg-white/10"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-white/14 bg-white/[0.05] px-4 py-2.5 text-xs font-semibold text-[#FAF4F7]"
                 >
                   <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>Sign Out</span>
@@ -1656,13 +1638,12 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
               )}
             </div>
 
-            {/* Allow toggling Ignore My Own Device even before signing in */}
-            <div className="mt-6 flex w-full items-center justify-between gap-3 rounded-2xl border border-white/10 bg-black/25 px-4 py-3 text-left">
+            <div className="mt-6 flex w-full items-center justify-between gap-3 rounded-2xl border border-[#F4B2CE]/14 bg-[#110B14] px-4 py-3 text-left">
               <div className="flex items-center gap-2.5">
-                <EyeOff className="h-4 w-4 shrink-0 text-[#E6C690]" aria-hidden="true" />
+                <EyeOff className="h-4 w-4 shrink-0 text-[#F3C969]" aria-hidden="true" />
                 <div>
-                  <p className="text-xs font-semibold text-[#FAF3EA]">Ignore My Own Device</p>
-                  <p className="text-[11px] text-[#9C8BA3]">
+                  <p className="text-xs font-semibold text-[#FAF4F7]">Ignore My Own Device</p>
+                  <p className="text-[11px] text-[#B9A3B3]">
                     Stop this browser from logging test visits
                   </p>
                 </div>
@@ -1674,7 +1655,7 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
                 data-testid="ignore-owner-toggle"
                 onClick={handleToggleIgnoreDevice}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                  ignoreMyDevice ? 'bg-emerald-500' : 'bg-white/20'
+                  ignoreMyDevice ? 'bg-[#34D399]' : 'bg-white/20'
                 }`}
               >
                 <span
@@ -1686,1045 +1667,134 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
             </div>
           </div>
         ) : (
-          /* Step 3: Live Real-Time Owner Dashboard Feed */
-          <div className="mx-auto max-w-[1040px] space-y-5 pb-10">
-            {/* Top Summary Stats Row + Ignore My Own Device Switch */}
-            <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
-              <div className="rounded-2xl border border-[#E6C690]/20 bg-[#17111B] p-3.5 sm:p-4">
-                <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#A998B0]">
-                  Total Visits
-                </p>
-                <p
-                  data-testid="stat-total-visits"
-                  className="font-display mt-1 text-2xl font-semibold tabular-nums text-[#FAF3EA] sm:text-3xl"
-                >
-                  {summary.totalVisits}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-[#E6C690]/20 bg-[#17111B] p-3.5 sm:p-4">
-                <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#A998B0]">
-                  Unique Devices
-                </p>
-                <p
-                  data-testid="stat-unique-devices"
-                  className="font-display mt-1 text-2xl font-semibold tabular-nums text-[#E6C690] sm:text-3xl"
-                >
-                  {summary.uniqueDevices}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-[#E6C690]/20 bg-[#17111B] p-3.5 sm:p-4">
-                <p className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[#A998B0]">
-                  Interactions
-                </p>
-                <p
-                  data-testid="stat-total-interactions"
-                  className="font-display mt-1 text-2xl font-semibold tabular-nums text-emerald-300 sm:text-3xl"
-                >
-                  {summary.totalInteractions}
-                </p>
-              </div>
-            </div>
-
-            {/* Modino Live Broadcast Studio (Verified Owner Only) */}
-            <section
-              data-testid="owner-live-broadcast-studio"
-              className="space-y-3.5 rounded-2xl border border-[#E6C690]/35 bg-gradient-to-br from-[#1C1322] via-[#18111D] to-[#211321] p-4 shadow-[0_14px_34px_-16px_rgba(217,75,125,0.28)]"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#E6C690]/45 bg-[#D94B7D]/20 text-[#F8BBD0]">
-                    <Radio className="h-4 w-4" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h2 className="font-display text-sm font-semibold text-[#FAF3EA] sm:text-base">
-                      Modino Live Broadcast Studio ✨
-                    </h2>
-                    <p className="text-[11px] text-[#B9A7C0]">
-                      Type a live note and beam it straight to Modino on her screen
-                    </p>
-                  </div>
-                </div>
-
-                <span
-                  data-testid="live-broadcast-status-pill"
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold tabular-nums ${
-                    activeBroadcastRemainingSec > 0
-                      ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200'
-                      : 'border-white/15 bg-white/5 text-[#B9A7C0]'
-                  }`}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`h-1.5 w-1.5 rounded-full ${
-                      activeBroadcastRemainingSec > 0
-                        ? 'animate-pulse bg-emerald-300'
-                        : 'bg-[#9C8BA3]'
-                    }`}
-                  />
-                  {activeBroadcastRemainingSec > 0
-                    ? `Live Window · ${activeBroadcastRemainingSec}s left`
-                    : 'Standby'}
-                </span>
-              </div>
-
-              {/* Message Composer */}
-              <div className="space-y-1.5">
-                <textarea
-                  ref={broadcastTextareaRef}
-                  data-testid="live-broadcast-textarea"
-                  rows={3}
-                  maxLength={LIVE_BROADCAST_MAX_CHARS}
-                  value={broadcastMessage}
-                  onChange={(e) => {
-                    setBroadcastMessage(e.target.value);
-                    if (broadcastError) setBroadcastError(null);
-                  }}
-                  placeholder="Type a live message for Modino to say on her screen right now..."
-                  className="w-full resize-none rounded-xl border border-[#E6C690]/25 bg-[#120C16]/90 px-3.5 py-2.5 text-[13px] leading-relaxed text-[#FAF3EA] placeholder:text-[#8E7C96] focus:border-[#E6C690]/70 focus:outline-none"
-                />
-                <div className="flex items-center justify-between text-[11px] text-[#9C8BA3]">
-                  <span>Auto wakes Modino even if sleeping or tucked</span>
-                  <span
-                    data-testid="live-broadcast-char-count"
-                    className={`tabular-nums font-medium ${
-                      broadcastMessage.length >= LIVE_BROADCAST_MAX_CHARS - 20
-                        ? 'text-amber-300'
-                        : 'text-[#B9A7C0]'
-                    }`}
-                  >
-                    {broadcastMessage.length} / {LIVE_BROADCAST_MAX_CHARS}
-                  </span>
-                </div>
-              </div>
-
-              {/* Mood Selector Row + Mini Confetti Switch */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div
-                  role="radiogroup"
-                  aria-label="Broadcast mood"
-                  className="flex flex-wrap items-center gap-1.5"
-                >
-                  {LIVE_BROADCAST_MOODS.map((option) => {
-                    const selected = broadcastMood === option.id;
-                    return (
-                      <button
-                        key={option.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        data-testid={`live-mood-${option.id}`}
-                        onClick={() => setBroadcastMood(option.id)}
-                        className={`cursor-pointer rounded-full border px-3 py-1.5 text-[11.5px] font-semibold transition-all active:scale-96 ${
-                          selected
-                            ? 'border-[#F4A6C1] bg-[#FDE4EE] text-[#4A1432] shadow-[0_4px_14px_-4px_rgba(244,166,193,0.55)]'
-                            : 'border-white/12 bg-white/6 text-[#DACCE0] hover:border-[#E6C690]/40 hover:bg-white/10'
-                        }`}
-                      >
-                        {option.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <label className="inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/12 bg-white/5 px-3 py-1.5 text-[11.5px] font-medium text-[#EFE3F4]">
-                  <span>Pop Mini Confetti 🎊</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={broadcastConfetti}
-                    data-testid="live-broadcast-confetti-toggle"
-                    onClick={() => setBroadcastConfetti((prev) => !prev)}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                      broadcastConfetti ? 'bg-[#D94B7D]' : 'bg-white/20'
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
-                        broadcastConfetti ? 'translate-x-4.5' : 'translate-x-1'
-                      }`}
-                    />
-                  </button>
-                </label>
-              </div>
-
-              {/* 5 Quick 1-Tap Presets */}
-              <div className="space-y-1.5">
-                <p className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[#A998B0]">
-                  Quick 1 Tap Presets
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {LIVE_BROADCAST_PRESETS.map((preset, idx) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      data-testid={`live-preset-${idx + 1}`}
-                      onClick={() => handleSelectBroadcastPreset(preset)}
-                      className="cursor-pointer rounded-xl border border-[#E6C690]/20 bg-white/5 px-2.5 py-1.5 text-left text-[11px] leading-snug text-[#E5D9EA] transition-colors hover:border-[#E6C690]/50 hover:bg-[#E6C690]/12 active:scale-98"
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Primary Beam + Secondary Clear Buttons */}
-              <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
-                <button
-                  type="button"
-                  data-testid="beam-live-broadcast-btn"
-                  disabled={sendingBroadcast || !sanitizedBroadcastPreview}
-                  onClick={() => void handleBeamLiveBroadcast()}
-                  className="inline-flex min-h-[42px] flex-1 sm:flex-none cursor-pointer items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#D94B7D] via-[#C83D71] to-[#B53166] px-5 py-2 text-[12.5px] font-bold text-[#FFF9FB] shadow-[0_10px_22px_-8px_rgba(217,75,125,0.65)] transition-all hover:brightness-110 active:scale-97 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  <Zap className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{sendingBroadcast ? 'Beaming Live...' : 'Beam to Modino Live ⚡'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="clear-live-broadcast-btn"
-                  disabled={clearingBroadcast || (!activeBroadcast && !lastBeamedBroadcast)}
-                  onClick={() => void handleClearLiveBroadcast()}
-                  className="inline-flex min-h-[42px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/18 bg-white/5 px-4 py-2 text-[12px] font-semibold text-[#D6C7DC] transition-colors hover:border-rose-300/45 hover:bg-rose-500/12 hover:text-rose-100 active:scale-97 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{clearingBroadcast ? 'Clearing...' : 'Clear Active'}</span>
-                </button>
-              </div>
-
-              {/* Feedback Toast or Error */}
-              {broadcastToast && (
-                <div
-                  data-testid="live-broadcast-toast"
-                  role="status"
-                  className="rounded-xl border border-emerald-400/35 bg-emerald-500/12 px-3 py-2 text-[11.5px] font-semibold text-emerald-200"
-                >
-                  {broadcastToast}
-                </div>
-              )}
-
-              {broadcastError && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-rose-400/40 bg-rose-500/12 px-3 py-2 text-[11.5px] font-medium text-rose-200"
-                >
-                  {broadcastError}
-                </div>
-              )}
-
-              {/* Last Beamed Preview Card */}
-              {(activeBroadcast ?? lastBeamedBroadcast) && (
-                <div
-                  data-testid="live-broadcast-last-preview"
-                  className="rounded-xl border border-[#E6C690]/25 bg-[#120C16]/75 px-3.5 py-2.5"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-semibold text-[#E6C690]">
-                    <span>Last Beamed · {(activeBroadcast ?? lastBeamedBroadcast)?.mood.toUpperCase()}</span>
-                    <span className="tabular-nums text-[#B9A7C0]">
-                      {activeBroadcastRemainingSec > 0
-                        ? `Active for ${activeBroadcastRemainingSec}s`
-                        : 'Window expired'}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-[12px] leading-snug text-[#FAF3EA]">
-                    {(activeBroadcast ?? lastBeamedBroadcast)?.message}
-                  </p>
-                </div>
-              )}
-            </section>
-
-            {/* Owner Controls Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#17111B] px-4 py-3">
-              <div className="flex items-center gap-2.5">
-                <EyeOff className="h-4 w-4 shrink-0 text-[#E6C690]" aria-hidden="true" />
-                <div>
-                  <p className="text-xs font-semibold text-[#FAF3EA]">Ignore My Own Device</p>
-                  <p className="text-[11px] text-[#9C8BA3]">
-                    {ignoreMyDevice
-                      ? 'Active · visits from this browser are excluded'
-                      : 'Off · visits without ?insights=9876 will be logged'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={ignoreMyDevice}
-                  data-testid="ignore-owner-toggle"
-                  onClick={handleToggleIgnoreDevice}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
-                    ignoreMyDevice ? 'bg-emerald-500' : 'bg-white/20'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                      ignoreMyDevice ? 'translate-x-6' : 'translate-x-1'
-                    }`}
-                  />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleSwitchAccount()}
-                  title="Sign out owner session"
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#C7B8CC] hover:bg-white/10"
-                >
-                  <LogOut className="h-3 w-3" aria-hidden="true" />
-                  <span>Sign Out</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Private Owner Haptics Diagnostic Row (strictly inside ?insights=9876 verified view) */}
-            <div
-              data-testid="owner-haptics-diagnostic"
-              className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#17111B] px-4 py-3"
-            >
-              <div className="flex items-start gap-2.5">
-                <Vibrate className="mt-0.5 h-4 w-4 shrink-0 text-[#E6C690]" aria-hidden="true" />
-                <div>
-                  <p className="text-xs font-semibold text-[#FAF3EA]">Test Haptics</p>
-                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#C7B8CC]">
-                    <span>
-                      Vibrate API:{' '}
-                      <strong
-                        data-testid="haptic-api-status"
-                        className={
-                          hapticDiagnostics.vibrateSupported ? 'text-emerald-300' : 'text-rose-300'
-                        }
-                      >
-                        {hapticDiagnostics.vibrateSupported ? 'Supported' : 'Not Supported'}
-                      </strong>
-                    </span>
-                    <span aria-hidden="true" className="text-white/25">
-                      &middot;
-                    </span>
-                    <span>
-                      Context:{' '}
-                      <strong
-                        data-testid="haptic-context-status"
-                        className={
-                          hapticDiagnostics.inIframe ? 'text-amber-300' : 'text-emerald-300'
-                        }
-                      >
-                        {hapticDiagnostics.inIframe ? 'Blocked in Iframe' : 'Top Window'}
-                      </strong>
-                    </span>
-                    {hapticTestResult !== 'idle' && (
-                      <>
-                        <span aria-hidden="true" className="text-white/25">
-                          &middot;
-                        </span>
-                        <span>
-                          Result:{' '}
-                          <strong
-                            data-testid="haptic-test-result"
-                            className={
-                              hapticTestResult === 'accepted'
-                                ? 'text-emerald-300'
-                                : hapticTestResult === 'unsupported'
-                                  ? 'text-rose-300'
-                                  : 'text-amber-300'
-                            }
-                          >
-                            {hapticTestResult === 'accepted'
-                              ? 'Accepted'
-                              : hapticTestResult === 'unsupported'
-                                ? 'Not Supported'
-                                : 'Blocked by browser'}
-                          </strong>
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                data-testid="test-haptic-buzz-btn"
-                onClick={handleTestHapticBuzz}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#E6C690]/45 bg-[#E6C690]/15 px-3.5 py-1.5 text-[11.5px] font-semibold text-[#F6DFB0] transition-colors hover:bg-[#E6C690]/25 active:scale-97"
-              >
-                <Vibrate className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Test Haptic Buzz</span>
-              </button>
-            </div>
-
-            {/* Pre Launch Clean Slate Utility Card (Strictly Verified Owner Only) */}
-            <section
-              data-testid="owner-clean-slate-card"
-              className="space-y-3 rounded-2xl border border-[#E6C690]/25 bg-[#17111B] p-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#E6C690]/35 bg-[#E6C690]/12 text-[#E6C690]">
-                    <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h2 className="font-display text-sm font-semibold text-[#FAF3EA] sm:text-base">
-                      Pre Launch Clean Slate
-                    </h2>
-                    <p className="text-[11px] text-[#A998B0]">
-                      Wipe test activity cleanly before midnight on 03 Dec 2026
-                    </p>
-                  </div>
-                </div>
-                {cleanSlateToast && (
-                  <span
-                    role="status"
-                    data-testid="clean-slate-toast"
-                    className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-3 py-1 text-[11px] font-semibold text-emerald-200"
-                  >
-                    {cleanSlateToast}
-                  </span>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                {(
-                  [
-                    {
-                      id: 'tapli',
-                      label: 'Reset Global Tapli Counter to 0',
-                      confirmLabel: 'Confirm Reset?',
-                      busyLabel: 'Resetting...',
-                    },
-                    {
-                      id: 'reviews',
-                      label: 'Delete All Test Reviews',
-                      confirmLabel: 'Confirm Reset?',
-                      busyLabel: 'Deleting...',
-                    },
-                    {
-                      id: 'visits',
-                      label: 'Delete All Test Visits',
-                      confirmLabel: 'Confirm Reset?',
-                      busyLabel: 'Deleting...',
-                    },
-                    {
-                      id: 'capsules',
-                      label: 'Delete All Test Capsules',
-                      confirmLabel: 'Confirm Reset?',
-                      busyLabel: 'Deleting...',
-                    },
-                  ] as const
-                ).map((item) => {
-                  const isConfirming = confirmCleanAction === item.id;
-                  const isBusy = runningCleanAction === item.id;
-                  return (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5"
-                    >
-                      <span className="text-xs font-semibold text-[#FAF3EA]">{item.label}</span>
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        {isConfirming ? (
-                          <>
-                            <button
-                              type="button"
-                              data-testid={`clean-slate-confirm-${item.id}`}
-                              disabled={Boolean(runningCleanAction)}
-                              onClick={() => void handleRunCleanSlateAction(item.id)}
-                              className="cursor-pointer rounded-full border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30 disabled:opacity-50"
-                            >
-                              {isBusy ? item.busyLabel : item.confirmLabel}
-                            </button>
-                            <button
-                              type="button"
-                              disabled={Boolean(runningCleanAction)}
-                              onClick={() => setConfirmCleanAction(null)}
-                              className="cursor-pointer rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#C7B8CC] hover:bg-white/10"
-                            >
-                              Cancel
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            data-testid={`clean-slate-trigger-${item.id}`}
-                            disabled={Boolean(runningCleanAction)}
-                            onClick={() => setConfirmCleanAction(item.id)}
-                            className="cursor-pointer rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-[#E6D9EA] transition-colors hover:border-rose-400/45 hover:bg-rose-500/15 hover:text-rose-200 disabled:opacity-50"
-                          >
-                            {item.id === 'tapli' ? 'Reset' : 'Clear'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Opt-in Unchecked-by-Default Voice Notes Wipe Guard */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5">
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[#E6D9EA]">
-                  <input
-                    type="checkbox"
-                    data-testid="clean-slate-voice-checkbox"
-                    checked={allowVoiceNotesCleanReset}
-                    onChange={(e) => {
-                      setAllowVoiceNotesCleanReset(e.target.checked);
-                      if (!e.target.checked && confirmCleanAction === 'voice_notes') {
-                        setConfirmCleanAction(null);
-                      }
-                    }}
-                    className="h-4 w-4 accent-[#D94B7D]"
-                  />
-                  <span>Also wipe Voice Notes ({voiceNotes.length})</span>
-                </label>
-
-                <div className="flex shrink-0 items-center gap-1.5">
-                  {confirmCleanAction === 'voice_notes' ? (
-                    <>
-                      <button
-                        type="button"
-                        data-testid="clean-slate-confirm-voice_notes"
-                        disabled={Boolean(runningCleanAction) || !allowVoiceNotesCleanReset}
-                        onClick={() => void handleRunCleanSlateAction('voice_notes')}
-                        className="cursor-pointer rounded-full border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30 disabled:opacity-50"
-                      >
-                        {runningCleanAction === 'voice_notes' ? 'Deleting...' : 'Confirm Wipe?'}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={Boolean(runningCleanAction)}
-                        onClick={() => setConfirmCleanAction(null)}
-                        className="cursor-pointer rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#C7B8CC] hover:bg-white/10"
-                      >
-                        Cancel
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      data-testid="clean-slate-trigger-voice_notes"
-                      disabled={Boolean(runningCleanAction) || !allowVoiceNotesCleanReset}
-                      onClick={() => setConfirmCleanAction('voice_notes')}
-                      className="cursor-pointer rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-[#E6D9EA] transition-colors hover:border-rose-400/45 hover:bg-rose-500/15 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-35"
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-              </div>
-            </section>
-
-            {/* Voice Notes From Morgan Panel (live stream from /developer_voice_notes) */}
-            <section
-              data-testid="dashboard-voice-notes-panel"
-              className="space-y-3.5 rounded-2xl border border-[#C69BE8]/30 bg-[#17111B] p-4 sm:p-5"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full border border-[#C69BE8]/40 bg-[#C69BE8]/15 text-[#E5C6FF]">
-                    <Mic className="h-4 w-4" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h2 className="font-display text-base font-semibold text-[#FAF3EA]">
-                      Voice Notes From Morgan 🎙️
-                    </h2>
-                    <p className="text-[11px] text-[#A998B0]">
-                      Unlimited voice notes chunked cleanly in Firestore · stitch and listen anytime
-                    </p>
-                  </div>
-                </div>
-                <span className="rounded-full border border-[#C69BE8]/35 bg-[#C69BE8]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#EAD4FF]">
-                  {voiceNotes.length} {voiceNotes.length === 1 ? 'Voice Note' : 'Voice Notes'}
-                </span>
-              </div>
-
-              {voiceNotesError && (
-                <div className="rounded-xl border border-rose-400/35 bg-rose-500/12 px-3.5 py-2.5 text-xs text-rose-200">
-                  Voice notes error: {voiceNotesError}
-                </div>
-              )}
-
-              {loadingVoiceNotes ? (
-                <p className="py-5 text-center text-xs text-[#C7B8CC]">
-                  Loading voice notes from Morgan...
-                </p>
-              ) : voiceNotes.length === 0 ? (
-                <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-6 text-center">
-                  <p className="text-sm font-semibold text-[#FAF3EA]">No voice notes received yet</p>
-                  <p className="mt-1 text-xs text-[#A998B0]">
-                    Recorded or uploaded voice messages will stream here in real time.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {voiceNotes.map((note) => {
-                    const loadedUrl = loadedVoiceAudioUrls[note.noteId] ?? null;
-                    const isLoadingAudio = loadingVoiceAudioId === note.noteId;
-                    const isConfirming = confirmDeleteVoiceId === note.noteId;
-                    const isDeleting = deletingVoiceId === note.noteId;
-                    const downloadName = buildVoiceNoteDownloadFilename(
-                      note.title,
-                      note.noteId,
-                      note.mimeType,
-                    );
-                    return (
-                      <article
-                        key={note.noteId}
-                        data-testid={`dashboard-voice-card-${note.noteId}`}
-                        className="rounded-xl border border-white/10 bg-black/25 p-3.5"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="font-semibold text-sm text-[#FAF3EA]">
-                                {note.title || 'Untitled Voice Note'}
-                              </span>
-                              <span className="rounded-full border border-[#C69BE8]/35 bg-[#C69BE8]/14 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[#EAD4FF]">
-                                {formatVoiceDuration(note.durationSec)}
-                              </span>
-                              <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10.5px] font-medium text-[#C8B9CF]">
-                                {formatAudioFileSize(note.sizeBytes)}
-                              </span>
-                              <span className="rounded-full border border-[#E6C690]/25 bg-[#E6C690]/10 px-2 py-0.5 text-[10.5px] font-medium text-[#F0D5A0]">
-                                {note.deviceType}
-                              </span>
-                            </div>
-                            <p className="mt-1 text-[11px] text-[#A998B0]">
-                              {formatVoiceNoteISTTimestamp(note.createdAtMs)} · {note.chunkCount}{' '}
-                              {note.chunkCount === 1 ? 'chunk' : 'chunks'}
-                            </p>
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {!loadedUrl && (
-                              <button
-                                type="button"
-                                data-testid={`dashboard-voice-load-${note.noteId}`}
-                                disabled={isLoadingAudio}
-                                onClick={() => void handleLoadAndPlayVoiceNote(note)}
-                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#D94B7D]/45 bg-[#D94B7D]/20 px-3 py-1 text-[11px] font-bold text-[#FFD5E6] transition-colors hover:bg-[#D94B7D]/30 disabled:opacity-50"
-                              >
-                                <Play className="h-3 w-3 fill-current" aria-hidden="true" />
-                                <span>{isLoadingAudio ? 'Stitching...' : 'Load & Play ▶'}</span>
-                              </button>
-                            )}
-
-                            {isConfirming ? (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={isDeleting}
-                                  onClick={() => void handleDeleteVoiceNote(note.noteId)}
-                                  className="cursor-pointer rounded-full border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30 disabled:opacity-50"
-                                >
-                                  {isDeleting ? 'Deleting...' : 'Confirm Delete'}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isDeleting}
-                                  onClick={() => setConfirmDeleteVoiceId(null)}
-                                  className="cursor-pointer rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#C7B8CC] hover:bg-white/10"
-                                >
-                                  Cancel
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteVoiceId(note.noteId)}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#C7B8CC] hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200"
-                              >
-                                <Trash2 className="h-3 w-3" aria-hidden="true" />
-                                <span>Delete</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {loadedUrl && (
-                          <div className="mt-3 flex flex-col gap-2.5 rounded-xl border border-[#C69BE8]/25 bg-[#120C16] p-3 sm:flex-row sm:items-center">
-                            <audio
-                              controls
-                              autoPlay
-                              src={loadedUrl}
-                              className="h-10 w-full flex-1"
-                            />
-                            <a
-                              href={loadedUrl}
-                              download={downloadName}
-                              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#E6C690]/40 bg-[#E6C690]/14 px-3.5 py-1.5 text-[11.5px] font-semibold text-[#F6DFB0] transition-colors hover:bg-[#E6C690]/25"
-                            >
-                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Download Audio ⬇</span>
-                            </a>
-                          </div>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            {/* Ratings & Notes Panel (live stream from /developer_reviews) */}
-            <section
-              data-testid="dashboard-developer-reviews-panel"
-              className="space-y-3.5 rounded-2xl border border-[#E6C690]/25 bg-[#17111B] p-4 sm:p-5"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full border border-[#E6C690]/35 bg-[#E6C690]/12 text-[#E6C690]">
-                    <MessageSquareHeart className="h-4 w-4" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h2 className="font-display text-base font-semibold text-[#FAF3EA]">
-                      Ratings &amp; Notes
-                    </h2>
-                    <p className="text-[11px] text-[#A998B0]">
-                      Live birthday reviews and postcard notes sent to adinomide
-                    </p>
-                  </div>
-                </div>
-                <span className="rounded-full border border-[#E6C690]/28 bg-[#E6C690]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#F0D5A0]">
-                  {reviewSummary.totalNotes} {reviewSummary.totalNotes === 1 ? 'Note' : 'Notes'}
-                </span>
-              </div>
-
-              {/* Summary Strip: Total Notes · Average Rating · Top Favorite Feature */}
-              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-                <div className="rounded-xl border border-white/10 bg-black/25 px-3.5 py-2.5">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#A998B0]">
-                    Total Notes
-                  </p>
-                  <p
-                    data-testid="reviews-stat-total"
-                    className="font-display mt-1 text-xl font-semibold tabular-nums text-[#FAF3EA]"
-                  >
-                    {reviewSummary.totalNotes}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-black/25 px-3.5 py-2.5">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#A998B0]">
-                    Average Rating
-                  </p>
-                  <p
-                    data-testid="reviews-stat-avg"
-                    className="font-display mt-1 text-xl font-semibold tabular-nums text-[#F4C86A]"
-                  >
-                    {reviewSummary.averageRatingLabel}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-white/10 bg-black/25 px-3.5 py-2.5">
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[#A998B0]">
-                    Top Favorite Feature
-                  </p>
-                  <p
-                    data-testid="reviews-stat-top-fav"
-                    className="mt-1 truncate text-sm font-semibold text-[#F5A8C7]"
-                  >
-                    {reviewSummary.topFavorite}
-                  </p>
-                </div>
-              </div>
-
-              {reviewsError && (
-                <div className="rounded-xl border border-rose-400/35 bg-rose-500/12 px-3.5 py-2.5 text-xs text-rose-200">
-                  Reviews stream error: {reviewsError}
-                </div>
-              )}
-
-              {loadingReviews ? (
-                <p className="py-5 text-center text-xs text-[#C7B8CC]">
-                  Loading live ratings &amp; notes...
-                </p>
-              ) : reviews.length === 0 ? (
-                <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-6 text-center">
-                  <p className="text-sm font-semibold text-[#FAF3EA]">No notes received yet</p>
-                  <p className="mt-1 text-xs text-[#A998B0]">
-                    Submitted ratings and postcard notes will stream here in real time.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {reviews.map((rev) => {
-                    const isConfirming = confirmDeleteReviewId === rev.reviewId;
-                    const isDeleting = deletingReviewId === rev.reviewId;
-                    return (
-                      <article
-                        key={rev.reviewId}
-                        data-testid={`dashboard-review-card-${rev.reviewId}`}
-                        className="rounded-xl border border-white/10 bg-black/25 p-3.5"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold ${
-                                rev.isBonusRating
-                                  ? 'border-[#F4C86A]/60 bg-[#F4C86A]/18 text-[#FCE19D]'
-                                  : 'border-[#E6C690]/35 bg-[#E6C690]/12 text-[#F0D5A0]'
-                              }`}
-                            >
-                              <Star className="h-3 w-3 fill-current" aria-hidden="true" />
-                              <span>
-                                {rev.rating} / 5 ★{rev.isBonusRating ? ' · Bonus' : ''}
-                              </span>
-                            </span>
-                            <span className="text-xs font-semibold text-[#FAF3EA]">
-                              Note #{rev.noteNumber}
-                            </span>
-                            <span className="text-[11px] text-[#A998B0]">
-                              {rev.submittedAtIST}
-                            </span>
-                          </div>
-
-                          {/* Two-step inline delete confirmation (no window.confirm) */}
-                          <div className="flex items-center gap-1.5">
-                            {isConfirming ? (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={isDeleting}
-                                  onClick={() => void handleDeleteReview(rev.reviewId)}
-                                  className="cursor-pointer rounded-full border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30 disabled:opacity-50"
-                                >
-                                  {isDeleting ? 'Deleting...' : 'Confirm Delete'}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isDeleting}
-                                  onClick={() => setConfirmDeleteReviewId(null)}
-                                  className="cursor-pointer rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#C7B8CC] hover:bg-white/10"
-                                >
-                                  Cancel
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteReviewId(rev.reviewId)}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#C7B8CC] hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200"
-                              >
-                                <Trash2 className="h-3 w-3" aria-hidden="true" />
-                                <span>Delete</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Metadata line: Device Type · Tapli Count */}
-                        <p className="mt-2 text-[11px] text-[#A998B0]">
-                          Device: <span className="text-[#E6D9EA]">{rev.deviceType}</span> &middot;{' '}
-                          Taplis: <span className="tabular-nums text-[#E6D9EA]">{rev.sessionTaplis}</span>
-                        </p>
-
-                        {/* Favorite Chips */}
-                        {rev.bestThings.length > 0 && (
-                          <div className="mt-2 flex flex-wrap gap-1.5">
-                            {rev.bestThings.map((fav) => (
-                              <span
-                                key={fav}
-                                className="rounded-full border border-pink-300/25 bg-pink-400/12 px-2.5 py-0.5 text-[11px] font-medium text-pink-200"
-                              >
-                                {fav}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-
-                        {/* Full Written Message */}
-                        <div className="mt-2.5 rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2.5 text-xs leading-relaxed text-[#FAF3EA]">
-                          {rev.message ? (
-                            <p className="whitespace-pre-wrap break-words">{rev.message}</p>
-                          ) : (
-                            <p className="italic text-[#9C8BA3]">No written message included</p>
-                          )}
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            {/* 18th Birthday Time Capsules Panel (live stream from /time_capsules) */}
-            <section
-              data-testid="dashboard-time-capsules-panel"
-              className="space-y-3.5 rounded-2xl border border-[#E6C690]/25 bg-[#17111B] p-4 sm:p-5"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-full border border-[#E6C690]/35 bg-[#E6C690]/12 text-[#E6C690]">
-                    <Mail className="h-4 w-4" aria-hidden="true" />
-                  </div>
-                  <div>
-                    <h2 className="font-display text-base font-semibold text-[#FAF3EA]">
-                      18th Birthday Time Capsules
-                    </h2>
-                    <p className="text-[11px] text-[#A998B0]">
-                      Wax sealed letters scheduled for 03 Dec 2027 · blurred by default for privacy
-                    </p>
-                  </div>
-                </div>
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#E6C690]/28 bg-[#E6C690]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#F0D5A0]">
-                  <Sparkles className="h-3 w-3" aria-hidden="true" />
-                  <span>
-                    {capsules.length} {capsules.length === 1 ? 'Capsule' : 'Capsules'}
-                  </span>
-                </span>
-              </div>
-
-              {capsulesError && (
-                <div className="rounded-xl border border-rose-400/35 bg-rose-500/12 px-3.5 py-2.5 text-xs text-rose-200">
-                  Time capsules stream error: {capsulesError}
-                </div>
-              )}
-
-              {loadingCapsules ? (
-                <p className="py-5 text-center text-xs text-[#C7B8CC]">
-                  Loading sealed 2027 capsules...
-                </p>
-              ) : capsules.length === 0 ? (
-                <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-6 text-center">
-                  <p className="text-sm font-semibold text-[#FAF3EA]">No time capsules sealed yet</p>
-                  <p className="mt-1 text-xs text-[#A998B0]">
-                    Wax sealed letters for 03 Dec 2027 will stream here in real time.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {capsules.map((cap) => {
-                    const isRevealed = Boolean(revealedCapsuleIds[cap.capsuleId]);
-                    const isConfirming = confirmDeleteCapsuleId === cap.capsuleId;
-                    const isDeleting = deletingCapsuleId === cap.capsuleId;
-                    return (
-                      <article
-                        key={cap.capsuleId}
-                        data-testid={`dashboard-capsule-card-${cap.capsuleId}`}
-                        className="rounded-xl border border-white/10 bg-black/25 p-3.5"
-                      >
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded-full border border-pink-300/30 bg-pink-400/15 px-2.5 py-0.5 text-[11px] font-bold text-pink-200">
-                              {cap.category}
-                            </span>
-                            <span className="text-xs font-semibold text-[#FAF3EA]">
-                              Capsule #{cap.capsuleNumber}
-                            </span>
-                            <span className="text-[11px] text-[#A998B0]">{cap.sealedAtIST}</span>
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              data-testid={`dashboard-capsule-reveal-${cap.capsuleId}`}
-                              onClick={() =>
-                                setRevealedCapsuleIds((prev) => ({
-                                  ...prev,
-                                  [cap.capsuleId]: !prev[cap.capsuleId],
-                                }))
-                              }
-                              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#E6C690]/35 bg-[#E6C690]/12 px-2.5 py-1 text-[11px] font-semibold text-[#F6DFB0] hover:bg-[#E6C690]/22"
-                            >
-                              {isRevealed ? (
-                                <>
-                                  <EyeOff className="h-3 w-3" aria-hidden="true" />
-                                  <span>Hide Letter</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Eye className="h-3 w-3" aria-hidden="true" />
-                                  <span>Reveal Letter</span>
-                                </>
-                              )}
-                            </button>
-
-                            {isConfirming ? (
-                              <>
-                                <button
-                                  type="button"
-                                  disabled={isDeleting}
-                                  onClick={() => void handleDeleteCapsule(cap.capsuleId)}
-                                  className="cursor-pointer rounded-full border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30 disabled:opacity-50"
-                                >
-                                  {isDeleting ? 'Deleting...' : 'Confirm Delete'}
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isDeleting}
-                                  onClick={() => setConfirmDeleteCapsuleId(null)}
-                                  className="cursor-pointer rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#C7B8CC] hover:bg-white/10"
-                                >
-                                  Cancel
-                                </button>
-                              </>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setConfirmDeleteCapsuleId(cap.capsuleId)}
-                                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#C7B8CC] hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200"
-                              >
-                                <Trash2 className="h-3 w-3" aria-hidden="true" />
-                                <span>Delete</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <p className="mt-2 text-[11px] text-[#A998B0]">
-                          Device: <span className="text-[#E6D9EA]">{cap.deviceType}</span> &middot;{' '}
-                          Unlocks: <span className="text-[#F0D5A0]">{cap.unlockDate}</span>
-                        </p>
-
-                        <div className="mt-2.5 rounded-xl border border-white/8 bg-white/[0.03] px-3 py-2.5 text-xs leading-relaxed text-[#FAF3EA]">
-                          <p
-                            className={`whitespace-pre-wrap break-words transition-[filter] duration-200 ${
-                              isRevealed ? 'blur-0' : 'blur-[5px] select-none'
-                            }`}
-                          >
-                            {cap.letter}
-                          </p>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </div>
-              )}
-            </section>
-
-            {/* Live Feed List */}
-            {feedError && (
-              <div className="rounded-2xl border border-rose-400/35 bg-rose-500/12 px-4 py-3 text-xs text-rose-200">
-                Firestore feed error: {feedError}
-              </div>
+          /* Step 3: Active Tab Content Viewport */
+          <div className="mx-auto max-w-[960px]">
+            {activeTab === 'overview' && (
+              <AdminOverviewTab
+                visits={visits}
+                herVisits={herVisits}
+                herEvents={herEvents}
+                reviews={reviews}
+                voiceNotes={voiceNotes}
+                capsules={capsules}
+                globalTaplis={globalTaplis}
+                offlinePack={offlinePack}
+                onSelectTab={handleSelectTab}
+              />
             )}
 
-            {loadingVisits ? (
-              <div className="rounded-2xl border border-white/10 bg-[#17111B] px-5 py-10 text-center text-sm text-[#C7B8CC]">
-                Connecting to live Firestore telemetry stream...
-              </div>
-            ) : visits.length === 0 ? (
-              <div className="rounded-2xl border border-white/10 bg-[#17111B] px-5 py-10 text-center">
-                <p className="font-display text-base font-semibold text-[#FAF3EA]">
-                  No visits recorded yet
-                </p>
-                <p className="mt-1 text-xs text-[#A998B0]">
-                  New visitor sessions will stream here live the moment someone opens the link.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-3.5">
-                {visits.map((visit) => (
-                  <SessionCard
-                    key={visit.sessionId}
-                    visit={visit}
-                    expanded={expandedSessionId === visit.sessionId}
-                    deleting={deletingSessionId === visit.sessionId}
-                    onToggleExpand={() =>
-                      setExpandedSessionId((curr) =>
-                        curr === visit.sessionId ? null : visit.sessionId,
-                      )
-                    }
-                    onDeleteSession={(id) => void handleDeleteSession(id)}
-                  />
-                ))}
-              </div>
+            {activeTab === 'her_tablet' && (
+              <AdminHerTabletTab
+                herVisits={herVisits}
+                herEvents={herEvents}
+                reviews={reviews}
+                voiceNotes={voiceNotes}
+                capsules={capsules}
+                expandedSessionId={expandedSessionId}
+                deletingSessionId={deletingSessionId}
+                onToggleExpand={(sid) =>
+                  setExpandedSessionId((curr) => (curr === sid ? null : sid))
+                }
+                onDeleteSession={(sid) => void handleDeleteSession(sid)}
+              />
+            )}
+
+            {activeTab === 'ratings_notes' && (
+              <AdminRatingsNotesTab
+                visits={visits}
+                reviews={reviews}
+                loadingReviews={loadingReviews}
+                reviewsError={reviewsError}
+                deletingReviewId={deletingReviewId}
+                onDeleteReview={(id) => void handleDeleteReview(id)}
+                voiceNotes={voiceNotes}
+                loadingVoiceNotes={loadingVoiceNotes}
+                voiceNotesError={voiceNotesError}
+                loadedVoiceAudioUrls={loadedVoiceAudioUrls}
+                loadingVoiceAudioId={loadingVoiceAudioId}
+                deletingVoiceId={deletingVoiceId}
+                onLoadAndPlayVoiceNote={(note) => void handleLoadAndPlayVoiceNote(note)}
+                onDeleteVoiceNote={(id) => void handleDeleteVoiceNote(id)}
+                capsules={capsules}
+                loadingCapsules={loadingCapsules}
+                capsulesError={capsulesError}
+                deletingCapsuleId={deletingCapsuleId}
+                onDeleteCapsule={(id) => void handleDeleteCapsule(id)}
+              />
+            )}
+
+            {activeTab === 'tapli_controls' && (
+              <AdminTapliControlsTab
+                globalTaplis={globalTaplis}
+                tapliSyncedAtMs={tapliSyncedAtMs}
+                recheckingTapli={recheckingTapli}
+                mutatingTapli={mutatingTapli}
+                tapliFeedback={tapliFeedback}
+                tapliError={tapliError}
+                herTapliBreakdown={herTapliBreakdown}
+                onRecheckTapli={() => void handleRecheckTapli()}
+                onSetExactTapli={(count) => void handleSetExactTapli(count)}
+                onResetTapliToZero={() => void handleResetTapliToZero()}
+                broadcastMessage={broadcastMessage}
+                broadcastMood={broadcastMood}
+                broadcastConfetti={broadcastConfetti}
+                sendingBroadcast={sendingBroadcast}
+                clearingBroadcast={clearingBroadcast}
+                broadcastToast={broadcastToast}
+                broadcastError={broadcastError}
+                activeBroadcast={activeBroadcast}
+                lastBeamedBroadcast={lastBeamedBroadcast}
+                activeBroadcastRemainingSec={activeBroadcastRemainingSec}
+                onBroadcastMessageChange={(val) => {
+                  setBroadcastMessage(val);
+                  if (broadcastError) setBroadcastError(null);
+                }}
+                onBroadcastMoodChange={setBroadcastMood}
+                onToggleBroadcastConfetti={() => setBroadcastConfetti((prev) => !prev)}
+                onBeamLiveBroadcast={() => void handleBeamLiveBroadcast()}
+                onClearLiveBroadcast={() => void handleClearLiveBroadcast()}
+              />
+            )}
+
+            {activeTab === 'all_visits' && (
+              <AdminAllVisitsTab
+                visits={visits}
+                loading={loadingVisits}
+                feedError={feedError}
+                expandedSessionId={expandedSessionId}
+                deletingSessionId={deletingSessionId}
+                onToggleExpand={(sid) =>
+                  setExpandedSessionId((curr) => (curr === sid ? null : sid))
+                }
+                onDeleteSession={(sid) => void handleDeleteSession(sid)}
+              />
+            )}
+
+            {activeTab === 'admin_tools' && (
+              <AdminToolsTab
+                ownerEmail={authUser?.email ?? null}
+                visitsCount={visits.length}
+                globalTaplis={globalTaplis}
+                reviewsCount={reviews.length}
+                voiceNotesCount={voiceNotes.length}
+                capsulesCount={capsules.length}
+                runningCleanSlate={runningCleanSlate}
+                cleanSlateToast={cleanSlateToast}
+                cleanSlateError={cleanSlateError}
+                onRunSelectiveCleanSlate={(sel) => void handleRunSelectiveCleanSlate(sel)}
+                onDownloadSnapshotJson={handleDownloadSnapshotJson}
+                ignoreMyDevice={ignoreMyDevice}
+                onToggleIgnoreDevice={handleToggleIgnoreDevice}
+                dbStatusLabel={diagnosticBadge.label}
+                dbStatusKind={diagnosticBadge.status}
+                dbStatusDetail={diagnosticBadge.detail}
+                onRetestDb={() => void runDbDiagnostic()}
+                hapticVibrateSupported={hapticDiagnostics.vibrateSupported}
+                hapticInIframe={hapticDiagnostics.inIframe}
+                hapticTestResult={hapticTestResult}
+                onTestHapticBuzz={handleTestHapticBuzz}
+                onSignOut={() => void handleSwitchAccount()}
+              />
             )}
           </div>
         )}
