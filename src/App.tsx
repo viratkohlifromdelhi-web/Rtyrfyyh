@@ -593,6 +593,13 @@ function BirthdayWebsiteShell() {
       }
 
       // Pipeline Mode (Initial Watch): 1850ms 3-Beat Rose-Cream & Champagne-Gold Silk Curtain Reveal
+      // Synchronously prime AudioContext + <audio> inside the user gesture before the +280ms fade-in timer
+      try {
+        soundEngine.unlock();
+        bgMusicPlayer.primeForGesturePlayback();
+      } catch {
+        // silent autoplay priming fallback
+      }
       try {
         haptics.celebrate();
       } catch {
@@ -1225,12 +1232,13 @@ export default function App() {
     setShowOwnerDashboard(false);
   }, []);
 
-  // Synchronously unlock the Scene 5 Web AudioContext on the very first user tap/key anywhere
-  // so mobile Chrome/Safari/in-app browsers pre-decode & start Scene 5 audio in < 5ms.
+  // Synchronously unlock Web AudioContexts on the very first user tap/key anywhere
+  // so mobile Chrome/Safari/in-app browsers pre-decode Scene 5 & Stage 4 background music cleanly.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleFirstGesture = () => {
       unlockKissAudioContext();
+      soundEngine.unlock();
     };
     window.addEventListener('pointerdown', handleFirstGesture, { once: true, passive: true });
     window.addEventListener('keydown', handleFirstGesture, { once: true });
@@ -1253,6 +1261,7 @@ export default function App() {
 
   const handleMidnightUnlock = useCallback(() => {
     unlockKissAudioContext();
+    soundEngine.unlock();
     bgMusicPlayer.warmUp();
     setIsMidnightLocked(false);
   }, []);

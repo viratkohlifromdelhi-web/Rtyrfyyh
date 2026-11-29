@@ -163,3 +163,48 @@ export function shouldResumeBgmAfterVisibility(params: {
     !params.isDocumentHidden
   );
 }
+
+export const AUDIO_CONTEXT_RESUME_TIMEOUT_MS = 160;
+
+export interface ResumableAudioContextLike {
+  readonly state: string;
+  resume: () => Promise<void>;
+}
+
+/**
+ * Safely attempts to resume a suspended AudioContext with a strict upper bound so
+ * browsers that leave `ctx.resume()` pending outside a user gesture NEVER deadlock
+ * HTML5 `<audio>` playback or volume fade-ins.
+ */
+export async function resumeAudioContextBounded(
+  ctx: ResumableAudioContextLike | null | undefined,
+  timeoutMs: number = AUDIO_CONTEXT_RESUME_TIMEOUT_MS,
+): Promise<string> {
+  if (!ctx) return 'unavailable';
+  if (ctx.state === 'running' || ctx.state === 'closed') {
+    return ctx.state;
+  }
+
+  const safeTimeoutMs = Number.isFinite(timeoutMs) ? Math.max(20, Math.min(2000, timeoutMs)) : AUDIO_CONTEXT_RESUME_TIMEOUT_MS;
+
+  let timerId: ReturnType<typeof setTimeout> | null = null;
+  try {
+    await Promise.race([
+      Promise.resolve()
+        .then(() => ctx.resume())
+        .catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timerId = setTimeout(resolve, safeTimeoutMs);
+      }),
+    ]);
+  } catch {
+    // Ignore resume errors gracefully
+  } finally {
+    if (timerId !== null) {
+      clearTimeout(timerId);
+    }
+  }
+
+  return ctx.state;
+}
+

@@ -19,7 +19,7 @@
  */
 
 const CACHE_SHELL_PREFIX = 'morgan-shell-';
-const CACHE_SHELL_DEFAULT = 'morgan-shell-v5';
+const CACHE_SHELL_DEFAULT = 'morgan-shell-v6';
 const CACHE_IMAGES = 'morgan-images-v1';
 const CACHE_MEDIA = 'morgan-media-v1';
 const CACHE_FONTS = 'morgan-fonts-v1';
@@ -189,11 +189,53 @@ function getBucketNameForKind(kind) {
   return activeShellCacheName;
 }
 
-function isCacheableFullResponse(res) {
+function isValidMediaContentType(contentType) {
+  if (!contentType) return true;
+  const normalized = contentType.split(';')[0].trim().toLowerCase();
+  if (!normalized) return true;
+  if (
+    normalized.startsWith('text/') ||
+    normalized === 'application/json' ||
+    normalized === 'application/javascript' ||
+    normalized === 'application/xml' ||
+    normalized === 'application/xhtml+xml'
+  ) {
+    return false;
+  }
+  return (
+    normalized.startsWith('audio/') ||
+    normalized.startsWith('video/') ||
+    normalized === 'application/octet-stream' ||
+    normalized === 'binary/octet-stream'
+  );
+}
+
+function inferMediaContentType(urlString, existingHeader) {
+  const existing = (existingHeader || '').trim();
+  const normalized = existing.split(';')[0].trim().toLowerCase();
+  if (normalized.startsWith('audio/') || normalized.startsWith('video/')) {
+    return existing;
+  }
+  const cleanPath = String(urlString || '').split('?')[0].split('#')[0].toLowerCase();
+  if (cleanPath.endsWith('.mp3')) return 'audio/mpeg';
+  if (cleanPath.endsWith('.mp4')) return 'video/mp4';
+  if (cleanPath.endsWith('.m4a')) return 'audio/mp4';
+  if (cleanPath.endsWith('.webm')) return 'audio/webm';
+  if (cleanPath.endsWith('.wav')) return 'audio/wav';
+  if (cleanPath.endsWith('.ogg')) return 'audio/ogg';
+  return existing || 'application/octet-stream';
+}
+
+function isCacheableFullResponse(res, expectMedia) {
   if (!res) return false;
   // Never store 206 Partial Content (Cache.put throws on 206)
   if (res.status === 206) return false;
-  return res.status === 200 || res.type === 'opaque';
+  if (res.type === 'opaque') return !expectMedia;
+  if (res.status !== 200) return false;
+  if (expectMedia && !isValidMediaContentType(res.headers.get('Content-Type'))) {
+    return false;
+  }
+  return true;
 }
 
 async function broadcastToClients(message) {
@@ -207,15 +249,24 @@ async function broadcastToClients(message) {
   }
 }
 
-async function buildPartialRangeResponse(cachedResponse, rangeHeader, isHead) {
+async function buildPartialRangeResponse(cachedResponse, rangeHeader, isHead, requestUrl) {
   // Opaque responses cannot have their body inspected/sliced; return directly as fallback
   if (!cachedResponse || cachedResponse.type === 'opaque') {
     return cachedResponse;
   }
 
+  const rawContentType = cachedResponse.headers.get('Content-Type');
+  if (!isValidMediaContentType(rawContentType)) {
+    return null;
+  }
+
   const fullBuffer = await cachedResponse.arrayBuffer();
   const totalSize = fullBuffer.byteLength;
-  const contentType = cachedResponse.headers.get('Content-Type') || 'application/octet-stream';
+  if (!Number.isFinite(totalSize) || totalSize <= 0) {
+    return null;
+  }
+
+  const contentType = inferMediaContentType(requestUrl || cachedResponse.url, rawContentType);
 
   if (isHead && !rangeHeader) {
     return new Response(null, {
@@ -266,8 +317,15 @@ async function buildPartialRangeResponse(cachedResponse, rangeHeader, isHead) {
 }
 
 async function fetchAndStoreUrl(cache, url, options) {
+  const expectMedia = Boolean(options && options.expectMedia);
   const existing = await cache.match(url, { ignoreVary: true });
-  if (existing) return true;
+  if (existing) {
+    if (!expectMedia || isCacheableFullResponse(existing, true)) {
+      return true;
+    }
+    // Purge any poisoned non-media entry (e.g. HTML SPA fallback) so we re-fetch genuine audio/video
+    await cache.delete(url, { ignoreVary: true }).catch(() => {});
+  }
 
   const isCrossOrigin = new URL(url, self.location.origin).origin !== self.location.origin;
 
@@ -277,7 +335,7 @@ async function fetchAndStoreUrl(cache, url, options) {
       ? { mode: 'cors', credentials: 'omit', cache: 'default' }
       : { cache: 'default' };
     const response = await fetch(url, fetchOpts);
-    if (isCacheableFullResponse(response)) {
+    if (isCacheableFullResponse(response, expectMedia)) {
       await cache.put(url, response.clone());
       return true;
     }
@@ -288,7 +346,7 @@ async function fetchAndStoreUrl(cache, url, options) {
   if (isCrossOrigin && !(options && options.requireCors)) {
     try {
       const opaque = await fetch(url, { mode: 'no-cors', credentials: 'omit' });
-      if (isCacheableFullResponse(opaque)) {
+      if (isCacheableFullResponse(opaque, false)) {
         await cache.put(url, opaque.clone());
         return true;
       }
@@ -426,7 +484,7 @@ async function runProactivePrecache(forceRefreshManifest) {
     for (let i = 0; i < sfxUrls.length; i += 2) {
       await waitWhileHeavyPaused();
       const batch = sfxUrls.slice(i, i + 2);
-      await Promise.all(batch.map((url) => fetchAndStoreUrl(mediaCache, url)));
+      await Promise.all(batch.map((url) => fetchAndStoreUrl(mediaCache, url, { expectMedia: true })));
       cachedCount += batch.length;
     }
 
@@ -434,7 +492,10 @@ async function runProactivePrecache(forceRefreshManifest) {
     let allCoreMediaCached = true;
     for (const mediaUrl of mediaUrls) {
       await waitWhileHeavyPaused();
-      const ok = await fetchAndStoreUrl(mediaCache, mediaUrl, { requireCors: true });
+      const ok = await fetchAndStoreUrl(mediaCache, mediaUrl, {
+        requireCors: true,
+        expectMedia: true,
+      });
       if (!ok) {
         allCoreMediaCached = false;
       }
@@ -789,17 +850,38 @@ self.addEventListener('fetch', (event) => {
         const cached = await mediaCache.match(request.url, { ignoreVary: true });
 
         if (cached) {
-          return buildPartialRangeResponse(cached, rangeHeader, isHead);
+          try {
+            const ranged = await buildPartialRangeResponse(cached, rangeHeader, isHead, request.url);
+            if (ranged) {
+              return ranged;
+            }
+          } catch {
+            // Fall through to purge corrupt entry and fetch live from network
+          }
+          await mediaCache.delete(request.url, { ignoreVary: true }).catch(() => {});
         }
 
-        // Not yet in cache: fetch from network without breaking streaming
+        // Not yet in cache (or purged corrupt entry): fetch from network without breaking streaming
         try {
           const networkRes = await fetch(request);
-          if (networkRes && networkRes.status === 200 && request.method === 'GET') {
+          if (
+            networkRes &&
+            request.method === 'GET' &&
+            isCacheableFullResponse(networkRes, true)
+          ) {
             mediaCache.put(request.url, networkRes.clone()).catch(() => {});
-          } else if (networkRes && networkRes.status === 206 && request.method === 'GET' && !heavyMediaPaused) {
+          } else if (
+            networkRes &&
+            networkRes.status === 206 &&
+            request.method === 'GET' &&
+            !heavyMediaPaused &&
+            isValidMediaContentType(networkRes.headers.get('Content-Type'))
+          ) {
             // Silently populate full 200 OK copy in background so future offline playback works
-            fetchAndStoreUrl(mediaCache, request.url, { requireCors: true }).catch(() => {});
+            fetchAndStoreUrl(mediaCache, request.url, {
+              requireCors: true,
+              expectMedia: true,
+            }).catch(() => {});
           }
           return networkRes;
         } catch {

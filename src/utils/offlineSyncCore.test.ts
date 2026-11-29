@@ -6,7 +6,9 @@ import {
   classifyOfflineRequestUrl,
   computeRetryDelayMs,
   formatOfflineBannerViewModel,
+  inferMediaContentType,
   isNetworkOrOfflineError,
+  isValidMediaContentType,
   mergeTapliQueueDelta,
   parseByteRangeHeader,
   shouldRunProactivePrecache,
@@ -185,3 +187,30 @@ test('buildOrderedPrecachePlan deduplicates URLs and separates light assets from
   assert.equal(plan.heavyMediaAssets.length, 3);
   assert.equal(plan.heavyMediaAssets[2].url, INTRO_VIDEO_REMOTE_URL);
 });
+
+test('isValidMediaContentType rejects HTML/JSON fallbacks and inferMediaContentType resolves audio/video MIME types', () => {
+  assert.equal(isValidMediaContentType('audio/mpeg'), true);
+  assert.equal(isValidMediaContentType('video/mp4; codecs="avc1"'), true);
+  assert.equal(isValidMediaContentType('application/octet-stream'), true);
+  assert.equal(isValidMediaContentType('text/html; charset=utf-8'), false);
+  assert.equal(isValidMediaContentType('application/json'), false);
+  assert.equal(isValidMediaContentType('text/plain'), false);
+
+  assert.equal(
+    inferMediaContentType('/Milky%20-%20Just%20The%20Way%20You%20Are%20(Official%20Audio).mp3', ''),
+    'audio/mpeg',
+  );
+  assert.equal(
+    inferMediaContentType('/Milky.mp3', 'application/octet-stream'),
+    'audio/mpeg',
+  );
+  assert.equal(
+    inferMediaContentType('https://res.cloudinary.com/demo/video.mp4', ''),
+    'video/mp4',
+  );
+  assert.equal(
+    inferMediaContentType('/origin-kiss-track.mp3', 'audio/mpeg'),
+    'audio/mpeg',
+  );
+});
+

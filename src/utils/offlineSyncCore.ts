@@ -468,3 +468,52 @@ export function buildOrderedPrecachePlan(manifest: {
 
   return { lightAssets, heavyMediaAssets };
 }
+
+/**
+ * Validates that a cached or network media response is genuine audio/video (and not an
+ * accidental HTML SPA fallback or JSON error body that would silently break `<audio>`/`<video>`).
+ */
+export function isValidMediaContentType(contentType: string | null | undefined): boolean {
+  if (!contentType) return true;
+  const normalized = contentType.split(';')[0].trim().toLowerCase();
+  if (!normalized) return true;
+  if (
+    normalized.startsWith('text/') ||
+    normalized === 'application/json' ||
+    normalized === 'application/javascript' ||
+    normalized === 'application/xml' ||
+    normalized === 'application/xhtml+xml'
+  ) {
+    return false;
+  }
+  return (
+    normalized.startsWith('audio/') ||
+    normalized.startsWith('video/') ||
+    normalized === 'application/octet-stream' ||
+    normalized === 'binary/octet-stream'
+  );
+}
+
+/**
+ * Infers a reliable MIME type for cached media responses when a static host omits
+ * or generalizes the Content-Type header (preventing iOS/Android decode failures).
+ */
+export function inferMediaContentType(
+  urlString: string,
+  existingHeader: string | null | undefined,
+): string {
+  const existing = (existingHeader || '').trim();
+  const normalized = existing.split(';')[0].trim().toLowerCase();
+  if (normalized.startsWith('audio/') || normalized.startsWith('video/')) {
+    return existing;
+  }
+  const cleanPath = urlString.split('?')[0].split('#')[0].toLowerCase();
+  if (cleanPath.endsWith('.mp3')) return 'audio/mpeg';
+  if (cleanPath.endsWith('.mp4')) return 'video/mp4';
+  if (cleanPath.endsWith('.m4a')) return 'audio/mp4';
+  if (cleanPath.endsWith('.webm')) return 'audio/webm';
+  if (cleanPath.endsWith('.wav')) return 'audio/wav';
+  if (cleanPath.endsWith('.ogg')) return 'audio/ogg';
+  return existing || 'application/octet-stream';
+}
+

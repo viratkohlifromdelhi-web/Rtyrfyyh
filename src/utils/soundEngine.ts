@@ -1,3 +1,8 @@
+import {
+  AUDIO_CONTEXT_RESUME_TIMEOUT_MS,
+  resumeAudioContextBounded,
+} from './musicController';
+
 /**
  * Shared Web Audio API Sound Effects Engine for Anamika's 17th Birthday site.
  * 100% synthesized in code — zero external audio files.
@@ -58,15 +63,13 @@ class SoundEffectsEngine {
     return this.ctx;
   }
 
-  public async resumeSharedContext(): Promise<AudioContext | null> {
+  public async resumeSharedContext(
+    timeoutMs: number = AUDIO_CONTEXT_RESUME_TIMEOUT_MS,
+  ): Promise<AudioContext | null> {
     const ctx = this.getAudioContext();
     if (!ctx) return null;
-    if (ctx.state === 'suspended') {
-      try {
-        await ctx.resume();
-      } catch {
-        // Ignore browser resume rejection outside a user gesture
-      }
+    if (ctx.state !== 'running' && ctx.state !== 'closed') {
+      await resumeAudioContextBounded(ctx, timeoutMs);
     }
     return ctx;
   }

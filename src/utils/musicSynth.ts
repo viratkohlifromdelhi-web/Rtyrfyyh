@@ -6,6 +6,7 @@
  * visibilitychange pause/resume, and smart interactive audio ducking.
  */
 import {
+  AUDIO_CONTEXT_RESUME_TIMEOUT_MS,
   AUTOPLAY_HANDOFF_FADE_MS,
   BG_MUSIC_SRC,
   CASE_FILE_DUCK_DOWN_MS,
@@ -46,6 +47,7 @@ import {
   clampGain,
   getBaseGainForMode,
   resolveEffectiveMusicGain,
+  resumeAudioContextBounded,
   shouldResumeBgmAfterVisibility,
   shouldTriggerAutoplayUnlock,
   type ActiveDuckMap,
@@ -105,6 +107,7 @@ export class BirthdayMusicPlayer {
   private targetGain = DEFAULT_BG_MUSIC_GAIN;
 
   private volumeRafId: number | null = null;
+  private volumeRampGuardTimerId: number | null = null;
   private pauseTimerId: number | null = null;
   private wheelRestoreTimerId: number | null = null;
   private scannerRestoreTimerId: number | null = null;
@@ -116,6 +119,8 @@ export class BirthdayMusicPlayer {
   private unlockListenerAttached = false;
   private visibilityListenerAttached = false;
   private audioPreloadUpgraded = false;
+  private primedForAutoplay = false;
+  private stateChangeAttachedCtx: AudioContext | null = null;
   private playSessionToken = 0;
   private listeners = new Set<MusicListener>();
 
@@ -174,6 +179,7 @@ export class BirthdayMusicPlayer {
       el.preservesPitch = true;
       if ('mozPreservesPitch' in el) el.mozPreservesPitch = true;
       if ('webkitPreservesPitch' in el) el.webkitPreservesPitch = true;
+      el.muted = false;
       el.volume = 0;
 
       // Non-intrusive diagnostic warning only if loading the local MP3 fails (e.g. 404)
@@ -192,31 +198,65 @@ export class BirthdayMusicPlayer {
     return this.audioEl;
   }
 
+  private ensureContextStateRecoveryListener(ctx: AudioContext): void {
+    if (this.stateChangeAttachedCtx === ctx) return;
+    this.stateChangeAttachedCtx = ctx;
+    try {
+      ctx.addEventListener('statechange', () => {
+        if (
+          ctx.state === 'running' &&
+          this.webAudioConnected &&
+          this.gainNode &&
+          this.isPlaying &&
+          !this.userPaused &&
+          this.activeVoiceReasons.size === 0
+        ) {
+          const target = resolveEffectiveMusicGain(this.vibeMode, this.activeDucks);
+          const now = ctx.currentTime;
+          try {
+            this.gainNode.gain.cancelScheduledValues(now);
+            this.gainNode.gain.setValueAtTime(Math.max(0.0001, this.gainNode.gain.value), now);
+            this.gainNode.gain.linearRampToValueAtTime(target, now + 0.18);
+            this.currentGain = target;
+            this.targetGain = target;
+            this.syncAudioElementDataset();
+          } catch {
+            // Ignore AudioParam errors
+          }
+        }
+      });
+    } catch {
+      // Ignore environments without EventTarget on AudioContext
+    }
+  }
+
   /**
    * Routes the persistent HTML5 <audio> element through the shared Web Audio API
    * AudioContext + GainNode at most once (guarded by module-level WeakMap).
-   * If AudioContext is blocked, suspended, or throws, NEVER attaches createMediaElementSource
-   * blindly — falls back cleanly to native HTML5 <audio> playback + rAF volume fading.
+   * Uses a bounded resume timeout so suspended AudioContexts outside a user gesture
+   * NEVER deadlock playback — falls back cleanly to native HTML5 <audio> playback + rAF volume fading.
    */
-  private async tryEnsureWebAudioRouting(el: ExtendedAudioElement): Promise<boolean> {
+  private async tryEnsureWebAudioRouting(
+    el: ExtendedAudioElement,
+    skipResumeWait = false,
+  ): Promise<boolean> {
     const existing = mediaElementRoutingMap.get(el);
     if (existing) {
-      if (existing.ctx.state === 'suspended') {
-        try {
-          await existing.ctx.resume();
-        } catch {
-          // Ignore resume rejection
-        }
+      if (!skipResumeWait && existing.ctx.state !== 'running' && existing.ctx.state !== 'closed') {
+        await resumeAudioContextBounded(existing.ctx, AUDIO_CONTEXT_RESUME_TIMEOUT_MS);
       }
       this.sourceNode = existing.source;
       this.gainNode = existing.gain;
       this.webAudioConnected = true;
+      this.ensureContextStateRecoveryListener(existing.ctx);
       el.volume = 1;
       this.syncAudioElementDataset();
       return existing.ctx.state === 'running';
     }
 
-    const ctx = await soundEngine.resumeSharedContext();
+    const ctx = skipResumeWait
+      ? soundEngine.getAudioContext()
+      : await soundEngine.resumeSharedContext(AUDIO_CONTEXT_RESUME_TIMEOUT_MS);
     if (!ctx || ctx.state !== 'running') {
       // AudioContext is unavailable or still suspended: stay on native HTML5 <audio> playback
       return false;
@@ -237,6 +277,7 @@ export class BirthdayMusicPlayer {
       this.sourceNode = source;
       this.gainNode = gain;
       this.webAudioConnected = true;
+      this.ensureContextStateRecoveryListener(ctx);
       this.syncAudioElementDataset();
       return true;
     } catch {
@@ -249,6 +290,10 @@ export class BirthdayMusicPlayer {
     if (this.volumeRafId !== null) {
       window.cancelAnimationFrame(this.volumeRafId);
       this.volumeRafId = null;
+    }
+    if (this.volumeRampGuardTimerId !== null) {
+      window.clearTimeout(this.volumeRampGuardTimerId);
+      this.volumeRampGuardTimerId = null;
     }
   }
 
@@ -360,10 +405,29 @@ export class BirthdayMusicPlayer {
         this.volumeRafId = window.requestAnimationFrame(step);
       } else {
         this.volumeRafId = null;
+        if (this.volumeRampGuardTimerId !== null) {
+          window.clearTimeout(this.volumeRampGuardTimerId);
+          this.volumeRampGuardTimerId = null;
+        }
       }
     };
 
     this.volumeRafId = window.requestAnimationFrame(step);
+    // Guarantee target volume is reached even if rAF is throttled on mobile/low-power browsers
+    this.volumeRampGuardTimerId = window.setTimeout(() => {
+      this.volumeRampGuardTimerId = null;
+      if (this.volumeRafId !== null) {
+        window.cancelAnimationFrame(this.volumeRafId);
+        this.volumeRafId = null;
+      }
+      this.currentGain = clampedTarget;
+      try {
+        el.volume = clampedTarget;
+      } catch {
+        // Ignore read-only volume restrictions
+      }
+      this.syncAudioElementDataset();
+    }, durationMs + 60);
   }
 
   private applyEffectiveGain(durationMs: number): void {
@@ -456,7 +520,7 @@ export class BirthdayMusicPlayer {
       this.wasPlayingBeforeHidden = false;
       const el = this.audioEl;
       if (!el) return;
-      void soundEngine.resumeSharedContext().then(() => {
+      void soundEngine.resumeSharedContext(AUDIO_CONTEXT_RESUME_TIMEOUT_MS).then((ctx) => {
         if (
           document.hidden ||
           this.userPaused ||
@@ -465,6 +529,21 @@ export class BirthdayMusicPlayer {
         ) {
           return;
         }
+        if (this.webAudioConnected && (!ctx || ctx.state !== 'running')) {
+          // WebAudio graph is still suspended outside a user gesture: prompt tap instead of playing silently
+          try {
+            el.pause();
+          } catch {
+            // Ignore
+          }
+          this.isPlaying = false;
+          this.showMusicHint = true;
+          this.awaitingUnlock = true;
+          this.attachUnlockListeners();
+          this.emit();
+          return;
+        }
+        el.muted = false;
         el.playbackRate = 1.0;
         void el
           .play()
@@ -560,7 +639,7 @@ export class BirthdayMusicPlayer {
     if (!el) return;
 
     this.clearPendingPauseTimer();
-    void soundEngine.resumeSharedContext().then(() => {
+    void soundEngine.resumeSharedContext(AUDIO_CONTEXT_RESUME_TIMEOUT_MS).then((ctx) => {
       if (
         this.activeVoiceReasons.size > 0 ||
         this.userPaused ||
@@ -569,6 +648,20 @@ export class BirthdayMusicPlayer {
       ) {
         return;
       }
+      if (this.webAudioConnected && (!ctx || ctx.state !== 'running')) {
+        try {
+          el.pause();
+        } catch {
+          // Ignore
+        }
+        this.isPlaying = false;
+        this.showMusicHint = true;
+        this.awaitingUnlock = true;
+        this.attachUnlockListeners();
+        this.emit();
+        return;
+      }
+      el.muted = false;
       el.playbackRate = 1.0;
       void el
         .play()
@@ -581,7 +674,11 @@ export class BirthdayMusicPlayer {
           this.rampGainTo(nextGain, VOICE_ACTIVITY_RESUME_FADE_MS, 0);
         })
         .catch(() => {
-          // Silent autoplay fallback
+          this.isPlaying = false;
+          this.showMusicHint = true;
+          this.awaitingUnlock = true;
+          this.attachUnlockListeners();
+          this.emit();
         });
     });
   }
@@ -629,6 +726,61 @@ export class BirthdayMusicPlayer {
     }
   }
 
+  /**
+   * Synchronously primes the persistent `<audio>` element inside a live user gesture
+   * (such as tapping "Skip Story" or "Continue" at the end of Stage 3) so mobile Safari
+   * and Android Chrome keep `<audio>` unlocked across the 280ms silk curtain gather
+   * before `autoplayAfterIntro()` smoothly fades volume up from 0 -> 0.225.
+   */
+  public primeForGesturePlayback(): void {
+    if (this.userPaused || this.isPlaying) return;
+    soundEngine.unlock();
+    const el = this.ensureAudioEl();
+    if (!el) return;
+    if (el.preload !== 'auto') {
+      el.preload = 'auto';
+      this.audioPreloadUpgraded = true;
+    }
+    if (!el.getAttribute('src') || el.error) {
+      el.src = BG_MUSIC_SRC;
+    }
+    el.muted = false;
+    el.playbackRate = 1.0;
+
+    const existingRouting = mediaElementRoutingMap.get(el);
+    if (existingRouting) {
+      try {
+        const now = existingRouting.ctx.currentTime;
+        existingRouting.gain.gain.cancelScheduledValues(now);
+        existingRouting.gain.gain.setValueAtTime(0, now);
+        el.volume = 1;
+      } catch {
+        // Ignore gain init errors
+      }
+    } else {
+      try {
+        el.volume = 0;
+      } catch {
+        // Ignore read-only volume on iOS Safari
+      }
+    }
+
+    this.primedForAutoplay = true;
+    const token = this.playSessionToken;
+    try {
+      const p = el.play();
+      if (p && typeof p.catch === 'function') {
+        void p.catch(() => {
+          if (this.playSessionToken === token) {
+            this.primedForAutoplay = false;
+          }
+        });
+      }
+    } catch {
+      this.primedForAutoplay = false;
+    }
+  }
+
   private async playInternal(fadeMs: number, isAutoplayAttempt: boolean): Promise<boolean> {
     const el = this.ensureAudioEl();
     if (!el) return false;
@@ -643,7 +795,11 @@ export class BirthdayMusicPlayer {
 
     this.clearPendingPauseTimer();
     this.wasPlayingBeforeHidden = false;
+    el.muted = false;
     el.playbackRate = 1.0;
+
+    const wasPrimed = this.primedForAutoplay;
+    this.primedForAutoplay = false;
 
     // Recover cleanly if a previous load attempt errored
     if (el.error) {
@@ -653,19 +809,27 @@ export class BirthdayMusicPlayer {
       } catch {
         // Ignore reload errors
       }
+    } else if (wasPrimed && !el.paused) {
+      // Restart cleanly from 0:00 after silent 280ms gesture-priming buffer
+      try {
+        el.currentTime = 0;
+      } catch {
+        // Ignore seek errors before metadata
+      }
     }
 
     const effectiveTarget = resolveEffectiveMusicGain(this.vibeMode, this.activeDucks);
     this.targetGain = effectiveTarget;
 
-    // Kick off AudioContext resume synchronously in parallel WITHOUT awaiting before el.play()
-    // so iOS Safari / Android Chrome never lose the user-gesture token prior to el.play()!
+    // Kick off bounded AudioContext resume synchronously in parallel WITHOUT awaiting before el.play()
+    // so iOS Safari / Android Chrome never lose the user-gesture token prior to el.play() AND
+    // suspended AudioContexts outside a user gesture NEVER deadlock!
     const existingRouting = mediaElementRoutingMap.get(el);
     const ctxResumePromise = existingRouting
-      ? existingRouting.ctx.state === 'suspended'
-        ? existingRouting.ctx.resume().then(() => existingRouting.ctx).catch(() => existingRouting.ctx)
-        : Promise.resolve(existingRouting.ctx)
-      : soundEngine.resumeSharedContext();
+      ? resumeAudioContextBounded(existingRouting.ctx, AUDIO_CONTEXT_RESUME_TIMEOUT_MS).then(
+          () => existingRouting.ctx,
+        )
+      : soundEngine.resumeSharedContext(AUDIO_CONTEXT_RESUME_TIMEOUT_MS);
 
     // Start cleanly at 0.0 before play() so there is zero volume pop
     if (existingRouting) {
@@ -690,10 +854,32 @@ export class BirthdayMusicPlayer {
     this.currentGain = 0;
 
     // CRITICAL FOR MOBILE: invoke el.play() synchronously before any await
-    const playPromise = el.play();
+    let playPromise = el.play();
 
     try {
-      await playPromise;
+      try {
+        await playPromise;
+      } catch (firstErr) {
+        const firstErrName = firstErr instanceof DOMException ? firstErr.name : '';
+        // Retry once cleanly on transient load/abort errors (not autoplay NotAllowedError)
+        if (
+          firstErrName !== 'NotAllowedError' &&
+          !this.userPaused &&
+          sessionToken === this.playSessionToken
+        ) {
+          el.src = BG_MUSIC_SRC;
+          try {
+            el.load();
+          } catch {
+            // Ignore reload errors
+          }
+          playPromise = el.play();
+          await playPromise;
+        } else {
+          throw firstErr;
+        }
+      }
+
       // Guard against a manual pause or Replay Intro arriving while play() was resolving
       if (this.userPaused || sessionToken !== this.playSessionToken) {
         el.pause();
@@ -704,11 +890,27 @@ export class BirthdayMusicPlayer {
 
       // Now that playback is unlocked, attach WeakMap-guarded Web Audio routing ONLY if ctx is running
       await ctxResumePromise;
-      await this.tryEnsureWebAudioRouting(el);
+      const webAudioRunning = await this.tryEnsureWebAudioRouting(el, true);
 
       if (this.userPaused || sessionToken !== this.playSessionToken) {
         el.pause();
         this.isPlaying = false;
+        this.emit();
+        return false;
+      }
+
+      // If <audio> is permanently routed through a still-suspended AudioContext, it would output
+      // silence even with el.paused === false. Pause cleanly & surface "Tap for music 🎵" instead.
+      if (this.webAudioConnected && !webAudioRunning) {
+        try {
+          el.pause();
+        } catch {
+          // Ignore pause error
+        }
+        this.isPlaying = false;
+        this.showMusicHint = true;
+        this.awaitingUnlock = true;
+        this.attachUnlockListeners();
         this.emit();
         return false;
       }
@@ -724,7 +926,7 @@ export class BirthdayMusicPlayer {
       const errName = err instanceof DOMException ? err.name : '';
       this.isPlaying = false;
 
-      if (errName === 'NotAllowedError' || isAutoplayAttempt) {
+      if (errName === 'NotAllowedError' || isAutoplayAttempt || !this.userPaused) {
         // Silently catch blocked mobile autoplay, show pulsing "Tap for music 🎵", and arm passive unlock listener
         if (!this.userPaused) {
           this.showMusicHint = true;
@@ -739,12 +941,13 @@ export class BirthdayMusicPlayer {
 
   /**
    * Manual tap on "Play Music": clears userPaused, resumes AudioContext if suspended,
-   * starts playback, and fades smoothly from 0.0 -> active base gain (0.45 default) over 1.2s.
+   * starts playback, and fades smoothly from 0.0 -> active base gain (0.225 default) over 1.2s.
    */
   public async playManual(fadeMs = MANUAL_PLAY_FADE_MS): Promise<boolean> {
     this.userPaused = false;
     this.awaitingUnlock = false;
     this.showMusicHint = false;
+    this.primedForAutoplay = false;
     this.detachUnlockListeners();
     return this.playInternal(fadeMs, false);
   }
@@ -758,6 +961,7 @@ export class BirthdayMusicPlayer {
     this.userPaused = true;
     this.awaitingUnlock = false;
     this.showMusicHint = false;
+    this.primedForAutoplay = false;
     this.wasPlayingBeforeHidden = false;
     this.detachUnlockListeners();
 
@@ -766,7 +970,7 @@ export class BirthdayMusicPlayer {
 
   /**
    * Sequential automatic autoplay right after intro video audio finishes fading to 0 and stops
-   * (or immediately after muted intro snap-shut unmounts): fades 0.0 -> 0.45 over 1.5s.
+   * (or immediately after Stage 3 Origin Story Play completes): fades 0.0 -> 0.225 over 1.5s.
    */
   public async autoplayAfterIntro(fadeMs = AUTOPLAY_HANDOFF_FADE_MS): Promise<boolean> {
     if (this.userPaused || this.isPlaying) {
@@ -784,6 +988,7 @@ export class BirthdayMusicPlayer {
     this.userPaused = false;
     this.awaitingUnlock = false;
     this.showMusicHint = false;
+    this.primedForAutoplay = false;
     this.wasPlayingBeforeHidden = false;
     this.detachUnlockListeners();
     this.clearDuckTimers();

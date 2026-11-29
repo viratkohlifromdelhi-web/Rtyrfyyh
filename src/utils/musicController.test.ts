@@ -38,6 +38,7 @@ import {
   buildBgMusicSrc,
   getBaseGainForMode,
   resolveEffectiveMusicGain,
+  resumeAudioContextBounded,
   shouldResumeBgmAfterVisibility,
   shouldTriggerAutoplayUnlock,
 } from './musicController';
@@ -215,3 +216,29 @@ test('smart background audio resume guard respects manual pause, hidden tab, and
     false,
   );
 });
+
+test('resumeAudioContextBounded resolves promptly when ctx.resume() hangs outside a user gesture', async () => {
+  const hangingCtx = {
+    state: 'suspended',
+    resume: () => new Promise<void>(() => {}),
+  };
+  const start = Date.now();
+  const state = await resumeAudioContextBounded(hangingCtx, 40);
+  const elapsed = Date.now() - start;
+
+  assert.equal(state, 'suspended');
+  assert.ok(elapsed < 400, `Expected bounded resume to finish quickly, took ${elapsed}ms`);
+
+  let mutableState = 'suspended';
+  const fastCtx = {
+    get state() {
+      return mutableState;
+    },
+    resume: async () => {
+      mutableState = 'running';
+    },
+  };
+  assert.equal(await resumeAudioContextBounded(fastCtx, 100), 'running');
+  assert.equal(await resumeAudioContextBounded(null, 50), 'unavailable');
+});
+
