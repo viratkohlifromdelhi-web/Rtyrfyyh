@@ -21,15 +21,26 @@ test('isPadSimulatorActive activates ONLY when pad_sim=1 AND in top window', () 
   assert.equal(isPadSimulatorActive('?pad_sim=true', true), false);
 });
 
-test('buildSimulatorIframeSrc strips pad_sim and enforces preview_pad=1', () => {
+test('buildSimulatorIframeSrc strips pad_sim, enforces preview_pad=1, and toggles preview_pwa=1', () => {
   assert.equal(buildSimulatorIframeSrc('?pad_sim=1'), '/?preview_pad=1');
   assert.equal(
     buildSimulatorIframeSrc('?pad_sim=1&autostart=1'),
     '/?autostart=1&preview_pad=1',
   );
+  assert.equal(
+    buildSimulatorIframeSrc('?pad_sim=1', { previewPwa: true }),
+    '/?preview_pad=1&preview_pwa=1',
+  );
+  assert.equal(
+    buildSimulatorIframeSrc('?pad_sim=1&preview_pwa=1', { previewPwa: false }),
+    '/?preview_pad=1',
+  );
+  assert.equal(PAD_SIM_PRESETS.length, 5);
+  assert.ok(PAD_SIM_PRESETS.some((p) => p.id === 'pwa-portrait' && p.width === 800 && p.height === 1245 && p.previewPwa));
+  assert.ok(PAD_SIM_PRESETS.some((p) => p.id === 'pwa-landscape' && p.width === 1280 && p.height === 765 && p.previewPwa));
 });
 
-test('calculateSimulatorScale fits all 3 Redmi Pad presets inside a 360x800 phone with zero cutoff', () => {
+test('calculateSimulatorScale fits all 5 Redmi Pad presets inside a 360x800 phone with zero cutoff', () => {
   const topBarHeight = 56;
   const padX = 12;
   const padY = 12;

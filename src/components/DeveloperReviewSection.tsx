@@ -27,6 +27,8 @@ import {
 } from '../utils/developerReviewCore';
 import { haptics } from '../utils/haptics';
 import { emitModinoEvent } from '../utils/modinoBus';
+import { enqueueOfflineDeveloperReview } from '../utils/offlineQueue';
+import { isNetworkOrOfflineError } from '../utils/offlineSyncCore';
 import { playUiSfx } from '../utils/uiSoundEngine';
 
 const STAR_VALUES = [1, 2, 3, 4, 5] as const;
@@ -192,12 +194,6 @@ export function DeveloperReviewSection() {
         return;
       }
 
-      if (!db) {
-        haptics.bump();
-        setSubmitError('Network hiccup! Tap again in a second.');
-        return;
-      }
-
       // Synchronous 0ms user-gesture haptic right on tap BEFORE async Firestore write
       haptics.medium();
 
@@ -218,12 +214,7 @@ export function DeveloperReviewSection() {
         sessionTaplis: readSessionTapliCount(),
       });
 
-      try {
-        await setDoc(doc(db, DEVELOPER_REVIEW_COLLECTION, writeFields.reviewId), {
-          ...writeFields,
-          submittedAt: serverTimestamp(),
-        });
-
+      const finalizeReviewDelivery = (queuedOffline: boolean) => {
         const localEntry: LocalSentDeveloperReview = {
           reviewId: writeFields.reviewId,
           rating: writeFields.rating,
@@ -246,7 +237,13 @@ export function DeveloperReviewSection() {
         emitModinoEvent('ending', {
           force: true,
           source: 'developer-review-submit',
-          customReaction: getModinoReviewReaction(validRating),
+          customReaction: queuedOffline
+            ? {
+                mood: 'happy_smile',
+                sfx: 'awww_chime',
+                text: 'Saved safely on your device · will send automatically once online ✨',
+              }
+            : getModinoReviewReaction(validRating),
         });
 
         try {
@@ -256,11 +253,50 @@ export function DeveloperReviewSection() {
             bestThingsCount: writeFields.bestThings.length,
             hasMessage: writeFields.message.length > 0,
             noteNumber: writeFields.noteNumber,
+            queuedOffline,
           });
         } catch {
           // Strictly non blocking
         }
+      };
+
+      const queueReviewOffline = async () => {
+        await enqueueOfflineDeveloperReview({
+          reviewId: writeFields.reviewId,
+          rating: writeFields.rating,
+          isBonusRating: writeFields.isBonusRating,
+          bestThings: [...writeFields.bestThings],
+          message: writeFields.message,
+          noteNumber: writeFields.noteNumber,
+          submittedAtMs: writeFields.submittedAtMs,
+          submittedAtIST: writeFields.submittedAtIST,
+          sessionId: writeFields.sessionId || 'direct_session',
+          deviceType: writeFields.deviceType,
+          sessionTaplis: writeFields.sessionTaplis,
+        });
+      };
+
+      try {
+        const isCurrentlyOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        if (isCurrentlyOffline || !db) {
+          await queueReviewOffline();
+          finalizeReviewDelivery(true);
+          return;
+        }
+
+        await setDoc(doc(db, DEVELOPER_REVIEW_COLLECTION, writeFields.reviewId), {
+          ...writeFields,
+          submittedAt: serverTimestamp(),
+        });
+
+        finalizeReviewDelivery(false);
       } catch (error) {
+        const isOnlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
+        if (isNetworkOrOfflineError(error, isOnlineNow)) {
+          await queueReviewOffline();
+          finalizeReviewDelivery(true);
+          return;
+        }
         handleFirestoreError(
           error,
           OperationType.CREATE,
@@ -299,11 +335,11 @@ export function DeveloperReviewSection() {
     >
       <div
         ref={cardRef}
-        className="card-container relative z-[2] mx-auto w-full overflow-hidden rounded-[var(--card-radius)] border border-[rgba(217,75,125,0.22)]"
+        className="card-container relative z-[2] mx-auto w-full overflow-hidden rounded-[var(--card-radius)] border border-[#F1C4D6]"
         style={{
           margin: '26px auto 18px',
           padding: 'var(--card-pad-y) var(--card-pad-x)',
-          background: 'linear-gradient(180deg, #FFFDF9 0%, #FFF5F8 100%)',
+          background: 'linear-gradient(160deg, #FFF7FA 0%, #FCE9F1 100%)',
           boxShadow: '0 14px 34px -16px rgba(176, 62, 106, 0.16)',
         }}
       >

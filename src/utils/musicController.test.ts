@@ -27,6 +27,9 @@ import {
   VAULT_DUCK_GAIN,
   VAULT_RESTORE_DELAY_MS,
   VAULT_RESTORE_MS,
+  VISIBILITY_RESUME_FADE_MS,
+  VOICE_ACTIVITY_FADE_OUT_MS,
+  VOICE_ACTIVITY_RESUME_FADE_MS,
   WHEEL_DUCK_DOWN_MS,
   WHEEL_DUCK_GAIN,
   WHEEL_RESTORE_DELAY_MS,
@@ -35,6 +38,7 @@ import {
   buildBgMusicSrc,
   getBaseGainForMode,
   resolveEffectiveMusicGain,
+  shouldResumeBgmAfterVisibility,
   shouldTriggerAutoplayUnlock,
 } from './musicController';
 
@@ -155,6 +159,59 @@ test('passive autoplay unlock guard respects manual userPaused flag', () => {
   );
   assert.equal(
     shouldTriggerAutoplayUnlock({ awaitingUnlock: false, userPaused: false, isPlaying: false }),
+    false,
+  );
+});
+
+test('smart background audio resume guard respects manual pause, hidden tab, and active voice activity', () => {
+  assert.equal(VISIBILITY_RESUME_FADE_MS, 350);
+  assert.equal(VOICE_ACTIVITY_FADE_OUT_MS, 220);
+  assert.equal(VOICE_ACTIVITY_RESUME_FADE_MS, 350);
+
+  assert.equal(
+    shouldResumeBgmAfterVisibility({
+      wasPlayingBeforeHidden: true,
+      userPaused: false,
+      isPlaying: true,
+      hasActiveVoiceActivity: false,
+      isDocumentHidden: false,
+    }),
+    true,
+  );
+
+  // Never resume if user manually paused
+  assert.equal(
+    shouldResumeBgmAfterVisibility({
+      wasPlayingBeforeHidden: true,
+      userPaused: true,
+      isPlaying: true,
+      hasActiveVoiceActivity: false,
+      isDocumentHidden: false,
+    }),
+    false,
+  );
+
+  // Never resume while recording or playing a Voice Note
+  assert.equal(
+    shouldResumeBgmAfterVisibility({
+      wasPlayingBeforeHidden: true,
+      userPaused: false,
+      isPlaying: true,
+      hasActiveVoiceActivity: true,
+      isDocumentHidden: false,
+    }),
+    false,
+  );
+
+  // Never resume if document is still hidden
+  assert.equal(
+    shouldResumeBgmAfterVisibility({
+      wasPlayingBeforeHidden: true,
+      userPaused: false,
+      isPlaying: true,
+      hasActiveVoiceActivity: false,
+      isDocumentHidden: true,
+    }),
     false,
   );
 });

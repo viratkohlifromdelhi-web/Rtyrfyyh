@@ -631,10 +631,15 @@ export function SpinWheelSection() {
               onClick={startSpin}
               disabled={isSpinning}
               data-testid="wheel-cta-spin-btn"
-              className={`inline-flex min-h-[var(--btn-min-h)] items-center justify-center gap-2 rounded-full border-2 border-[#FFE898] bg-[#3B1535] px-8 py-3 text-sm font-semibold text-[#FFFDF8] shadow-[0_14px_28px_-10px_rgba(59,21,53,0.48)] transition-all duration-200 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#C2377E] sm:text-base ${
+              style={{
+                background: 'linear-gradient(135deg, #EB6392 0%, #CE3B6E 100%)',
+                border: '1.5px solid #F3D186',
+                boxShadow: '0 8px 20px rgba(206, 59, 110, 0.24)',
+              }}
+              className={`inline-flex min-h-[var(--btn-min-h)] items-center justify-center gap-2 rounded-full px-8 py-3 text-sm font-bold text-[#FFFDFB] transition-all duration-150 whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#D94B7D] sm:text-base ${
                 isSpinning
                   ? 'cursor-not-allowed opacity-75'
-                  : 'cursor-pointer hover:-translate-y-0.5 hover:bg-[#57214F] active:scale-95'
+                  : 'cursor-pointer hover:-translate-y-0.5 hover:brightness-[1.03] active:translate-y-[1.5px] active:scale-[0.98]'
               }`}
             >
               <span>{isSpinning ? 'Spinning the Wheel... 🎡' : 'Spin the Wheel! 🎰'}</span>

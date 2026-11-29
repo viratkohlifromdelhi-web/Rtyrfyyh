@@ -288,7 +288,28 @@ export function connectLiveTapliCounter(
   const localBackup = readLocalTapliBackup();
 
   const controller = createTapliSyncController({
-    flushBatch: flushTapliBatchToFirestore,
+    flushBatch: async (batchDelta) => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        try {
+          const { enqueueOfflineTapliDelta } = await import('./offlineQueue');
+          await enqueueOfflineTapliDelta(batchDelta);
+        } catch {
+          // Silent
+        }
+        return;
+      }
+      try {
+        await flushTapliBatchToFirestore(batchDelta);
+      } catch (err) {
+        try {
+          const { enqueueOfflineTapliDelta } = await import('./offlineQueue');
+          await enqueueOfflineTapliDelta(batchDelta);
+          return;
+        } catch {
+          throw err;
+        }
+      }
+    },
     initialServerCount: localBackup,
     initialHasSynced: !db,
     onChange,
@@ -329,8 +350,15 @@ export function connectLiveTapliCounter(
     }
   };
 
+  const handleOnlineReconnect = () => {
+    void controller.flushNow();
+  };
+
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('online', handleOnlineReconnect);
   }
 
   return {
@@ -340,6 +368,9 @@ export function connectLiveTapliCounter(
     destroy: () => {
       if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
         document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+        window.removeEventListener('online', handleOnlineReconnect);
       }
       unsubscribeSnapshot?.();
       unsubscribeSnapshot = null;

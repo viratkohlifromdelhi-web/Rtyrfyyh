@@ -204,4 +204,14 @@ describe('Redmi Pad 2 Pro orientation & elastic viewport helpers', () => {
       1138,
     );
   });
+
+  it('detects standalone PWA mode cleanly via matchMedia, navigator.standalone, or ?preview_pwa=1', async () => {
+    const { hasPwaPreviewParam, isStandalonePwaEnvironment } = await import('./redmiPadProfile.ts');
+    assert.equal(hasPwaPreviewParam('?preview_pad=1&preview_pwa=1'), true);
+    assert.equal(hasPwaPreviewParam('?preview_pad=1'), false);
+    assert.equal(isStandalonePwaEnvironment({ matchMediaStandalone: true }), true);
+    assert.equal(isStandalonePwaEnvironment({ navigatorStandalone: true }), true);
+    assert.equal(isStandalonePwaEnvironment({ search: '?preview_pwa=1' }), true);
+    assert.equal(isStandalonePwaEnvironment({ matchMediaStandalone: false, navigatorStandalone: false, search: '' }), false);
+  });
 });

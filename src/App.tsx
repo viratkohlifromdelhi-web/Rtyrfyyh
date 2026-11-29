@@ -4,6 +4,7 @@ import { SparkleStarSvg } from './components/DoodleSvgs';
 import { FloatingConfettiButton } from './components/FloatingConfettiButton';
 import { HeroSection } from './components/HeroSection';
 import { MidnightLockOverlay } from './components/MidnightLockOverlay';
+import { OfflineStatusPill } from './components/OfflineStatusPill';
 import { SparkleRainCanvas } from './components/SparkleRainCanvas';
 import {
   TheatreIntroOverlay,
@@ -40,6 +41,7 @@ import {
   loadChickenFarmSection,
   loadClosingSignOffFooter,
   loadDeveloperReviewSection,
+  loadDeveloperVoiceNoteSection,
   loadInfinityVaultSection,
   loadInteractiveTogglesSection,
   loadKeepsakePreviewModal,
@@ -55,6 +57,11 @@ import {
   loadTapliArenaSection,
   loadTimeCapsuleSection,
 } from './utils/sectionLoaders';
+import {
+  pauseHeavyOfflinePrecache,
+  resumeHeavyOfflinePrecache,
+} from './utils/offlinePrecache';
+import { usePWAInstall } from './utils/pwaInstall';
 import {
   StageBridgeTransition,
   type StageBridgeMode,
@@ -129,6 +136,9 @@ const TimeCapsuleSection = lazy(() =>
 );
 const DeveloperReviewSection = lazy(() =>
   loadDeveloperReviewSection().then((m) => ({ default: m.DeveloperReviewSection })),
+);
+const DeveloperVoiceNoteSection = lazy(() =>
+  loadDeveloperVoiceNoteSection().then((m) => ({ default: m.DeveloperVoiceNoteSection })),
 );
 const ClosingSignOffFooter = lazy(() =>
   loadClosingSignOffFooter().then((m) => ({ default: m.ClosingSignOffFooter })),
@@ -216,6 +226,8 @@ function BirthdayWebsiteShell() {
   // Session-only one-time footer summary card state (strictly false on every page load)
   const [showOneTimeSummary, setShowOneTimeSummary] = useState(false);
   const [summaryGiftData, setSummaryGiftData] = useState<OneTimeSummaryGiftData | null>(null);
+  const { canInstall: canInstallPwa, installing: installingPwa, promptInstall: promptPwaInstall } =
+    usePWAInstall();
 
   const clearBridgeTimers = useCallback(() => {
     bridgeTimersRef.current.forEach((id) => window.clearTimeout(id));
@@ -351,7 +363,20 @@ function BirthdayWebsiteShell() {
     };
   }, [siteRevealed, triggerBackgroundWarmup]);
 
+  // Pause heavy SW media precaching during Stage 2 video startup so 100% bandwidth serves video first;
+  // resumes automatically once smooth playback confirms or Stage 2 ends.
+  useEffect(() => {
+    if (showIntro && stage === 'intro') {
+      pauseHeavyOfflinePrecache();
+      return () => {
+        resumeHeavyOfflinePrecache();
+      };
+    }
+    resumeHeavyOfflinePrecache();
+  }, [showIntro, stage]);
+
   const handleVideoSmoothPlayback = useCallback(() => {
+    resumeHeavyOfflinePrecache();
     startIntroPlaybackPreload({
       loadOriginStoryChunk: loadOriginStoryPlay,
       imageUrls: getDefaultPreloadImageUrls(import.meta.env.BASE_URL),
@@ -926,6 +951,7 @@ function BirthdayWebsiteShell() {
       >
         {/* CRITICAL: Keep <main> free of content-visibility / contain / overflow:hidden so Backstory sticky stacking never breaks */}
         <main className="overflow-x-clip" style={{ paddingTop: 'calc(var(--header-h) + var(--safe-top))' }}>
+          {isMainStageActive && <OfflineStatusPill placement="sticky-below-header" />}
           {/* Keep Main Page DOM pre-painting starting cleanly behind Stage 3 (after 450ms breather),
               never competing with Stage 2 Intro Video decoding — while benefiting from 100% pre-fetched
               JS chunks, GPU-decoded images, and buffered songs already warm in memory from Stage 2. */}
@@ -1099,10 +1125,36 @@ function BirthdayWebsiteShell() {
               <TimeCapsuleSection />
             </Suspense>
 
-            {/* Final Pastel Stationery Review & Postcard Card (directly above Closing Sign-Off Footer) */}
+            {/* Final Pastel Stationery Review & Postcard Card */}
             <Suspense fallback={null}>
               <DeveloperReviewSection />
             </Suspense>
+
+            {/* Unlimited-Duration Voice Note Mailbox for Developer */}
+            <Suspense fallback={null}>
+              <DeveloperVoiceNoteSection />
+            </Suspense>
+
+            {/* Subtle, non-intrusive Stage 4 PWA install pill (shown ONLY when Chrome/HyperOS fires beforeinstallprompt and not already standalone) */}
+            {canInstallPwa && isMainStageActive && (
+              <div
+                data-testid="pwa-install-pill-wrap"
+                className="relative z-[2] mx-auto flex max-w-[var(--card-max)] justify-center px-4 pt-2 pb-1"
+              >
+                <button
+                  type="button"
+                  data-testid="pwa-install-pill-btn"
+                  disabled={installingPwa}
+                  onClick={() => {
+                    haptics.tap();
+                    void promptPwaInstall();
+                  }}
+                  className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-full border border-[#EAC5D6] bg-[#FFFDF9]/92 px-4 py-1.5 text-[12.5px] font-semibold text-[#5E234E] shadow-[0_6px_18px_-10px_rgba(176,62,106,0.28)] transition-all hover:border-[#D94B7D]/45 hover:bg-white active:scale-97 disabled:opacity-60"
+                >
+                  <span>{installingPwa ? 'Opening Install Prompt...' : 'Save as Tablet App ✨'}</span>
+                </button>
+              </div>
+            )}
 
             <Suspense fallback={<SectionPlaceholder id="closing-signoff" minHeight={260} />}>
               <ClosingSignOffFooter isSiteRevealed={isMainStageActive} />
@@ -1214,7 +1266,12 @@ export default function App() {
   }
 
   if (isMidnightLocked) {
-    return <MidnightLockOverlay onUnlock={handleMidnightUnlock} />;
+    return (
+      <>
+        <MidnightLockOverlay onUnlock={handleMidnightUnlock} />
+        <OfflineStatusPill />
+      </>
+    );
   }
 
   return <BirthdayWebsiteShell />;

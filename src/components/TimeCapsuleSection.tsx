@@ -5,6 +5,8 @@ import { db } from '../firebase';
 import { getActiveAnalyticsSessionId, trackEvent } from '../utils/analytics';
 import { haptics } from '../utils/haptics';
 import { emitModinoEvent } from '../utils/modinoBus';
+import { enqueueOfflineTimeCapsule } from '../utils/offlineQueue';
+import { isNetworkOrOfflineError } from '../utils/offlineSyncCore';
 import {
   DEFAULT_TIME_CAPSULE_CATEGORY,
   TIME_CAPSULE_CATEGORIES,
@@ -327,17 +329,7 @@ export function TimeCapsuleSection() {
       deviceType: detectVisitorDeviceType(),
     });
 
-    try {
-      if (!db) {
-        throw new Error('Firestore unavailable');
-      }
-
-      // Always write to Firestore even if ignore_owner_analytics is enabled so her capsule is never lost
-      await setDoc(doc(db, TIME_CAPSULE_COLLECTION, capsuleId), {
-        ...payload,
-        sealedAt: serverTimestamp(),
-      });
-
+    const finalizeSealedCapsule = (queuedOffline: boolean) => {
       const updatedList = appendSealedCapsule(payload);
       setSealedCapsules(updatedList);
       setActiveCapsule(payload);
@@ -350,13 +342,20 @@ export function TimeCapsuleSection() {
       emitModinoEvent('cute', {
         force: true,
         source: 'time-capsule-sealed',
-        customReaction: TIME_CAPSULE_MODINO_REACTION,
+        customReaction: queuedOffline
+          ? {
+              mood: 'happy_smile',
+              sfx: 'awww_chime',
+              text: 'Saved safely on your device · will sync automatically once online 💌',
+            }
+          : TIME_CAPSULE_MODINO_REACTION,
       });
 
       try {
         trackEvent('time_capsule_sealed', '18th Birthday Time Capsule', {
           category: payload.category,
           capsuleNumber: payload.capsuleNumber,
+          queuedOffline,
         });
       } catch {
         // silent analytics guard
@@ -369,8 +368,51 @@ export function TimeCapsuleSection() {
         setPhase('sealed');
         sealTimerRef.current = null;
       }, 1050);
-    } catch {
-      // Preserve typed text cleanly on network error so user can retry immediately
+    };
+
+    try {
+      const isCurrentlyOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (isCurrentlyOffline || !db) {
+        await enqueueOfflineTimeCapsule({
+          capsuleId: payload.capsuleId,
+          category: payload.category,
+          letter: payload.letter,
+          capsuleNumber: payload.capsuleNumber,
+          unlockDate: payload.unlockDate,
+          sealedAtMs: payload.sealedAtMs,
+          sealedAtIST: payload.sealedAtIST,
+          sessionId: payload.sessionId,
+          deviceType: payload.deviceType,
+        });
+        finalizeSealedCapsule(true);
+        return;
+      }
+
+      // Always write to Firestore even if ignore_owner_analytics is enabled so her capsule is never lost
+      await setDoc(doc(db, TIME_CAPSULE_COLLECTION, capsuleId), {
+        ...payload,
+        sealedAt: serverTimestamp(),
+      });
+
+      finalizeSealedCapsule(false);
+    } catch (err) {
+      const isOnlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
+      if (isNetworkOrOfflineError(err, isOnlineNow)) {
+        await enqueueOfflineTimeCapsule({
+          capsuleId: payload.capsuleId,
+          category: payload.category,
+          letter: payload.letter,
+          capsuleNumber: payload.capsuleNumber,
+          unlockDate: payload.unlockDate,
+          sealedAtMs: payload.sealedAtMs,
+          sealedAtIST: payload.sealedAtIST,
+          sessionId: payload.sessionId,
+          deviceType: payload.deviceType,
+        });
+        finalizeSealedCapsule(true);
+        return;
+      }
+      // Preserve typed text cleanly on unexpected error so user can retry immediately
       haptics.error();
       setNetworkError(TIME_CAPSULE_COPY.networkErrorFallback);
     } finally {
@@ -402,10 +444,10 @@ export function TimeCapsuleSection() {
       className="relative z-[2] mx-auto w-full max-w-[var(--card-max)] px-4 py-9 sm:px-6 sm:py-12"
     >
       <div
-        className="card-container relative mx-auto w-full overflow-hidden rounded-[var(--card-radius)] border border-[#EBC6D8] text-left shadow-[0_22px_52px_-26px_rgba(122,42,84,0.28)]"
+        className="card-container relative mx-auto w-full overflow-hidden rounded-[var(--card-radius)] border border-[#E9CD9C] text-left shadow-[0_22px_52px_-26px_rgba(166,118,52,0.26)]"
         style={{
           padding: 'var(--card-pad-y) var(--card-pad-x)',
-          background: 'linear-gradient(180deg, #FFFDF9 0%, #FFF4F8 100%)',
+          background: 'linear-gradient(160deg, #FFF9EC 0%, #FDECD0 100%)',
         }}
       >
         {/* Inner Champagne Gold Stationery Frame */}

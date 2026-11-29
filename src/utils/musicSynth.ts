@@ -37,6 +37,8 @@ import {
   VAULT_RESTORE_DELAY_MS,
   VAULT_RESTORE_MS,
   VISIBILITY_RESUME_FADE_MS,
+  VOICE_ACTIVITY_FADE_OUT_MS,
+  VOICE_ACTIVITY_RESUME_FADE_MS,
   WHEEL_DUCK_DOWN_MS,
   WHEEL_DUCK_GAIN,
   WHEEL_RESTORE_DELAY_MS,
@@ -44,6 +46,7 @@ import {
   clampGain,
   getBaseGainForMode,
   resolveEffectiveMusicGain,
+  shouldResumeBgmAfterVisibility,
   shouldTriggerAutoplayUnlock,
   type ActiveDuckMap,
   type DuckChannel,
@@ -94,6 +97,8 @@ export class BirthdayMusicPlayer {
   private awaitingUnlock = false;
   private userPaused = false;
   private wasPlayingBeforeHidden = false;
+  private wasPlayingBeforeVoiceActivity = false;
+  private activeVoiceReasons = new Set<string>();
   private vibeMode: MusicVibeMode = 'default';
   private activeDucks: ActiveDuckMap = {};
   private currentGain = 0;
@@ -408,44 +413,63 @@ export class BirthdayMusicPlayer {
     window.removeEventListener('click', this.handleFirstTapUnlock);
   }
 
+  private readonly pauseForBackground = (): void => {
+    if (this.isPlaying && this.audioEl) {
+      this.wasPlayingBeforeHidden = true;
+      this.clearPendingPauseTimer();
+      this.clearVolumeRamp();
+      try {
+        this.audioEl.pause();
+      } catch {
+        // Ignore pause errors
+      }
+      this.currentGain = 0;
+      if (this.webAudioConnected && this.gainNode) {
+        const ctx = soundEngine.getAudioContext();
+        if (ctx) {
+          try {
+            const now = ctx.currentTime;
+            this.gainNode.gain.cancelScheduledValues(now);
+            this.gainNode.gain.setValueAtTime(0, now);
+          } catch {
+            // Ignore gain reset error
+          }
+        }
+      }
+      this.syncAudioElementDataset();
+    }
+  };
+
   private readonly handleVisibilityChange = (): void => {
     if (typeof document === 'undefined') return;
     if (document.hidden) {
-      if (this.isPlaying && this.audioEl) {
-        this.wasPlayingBeforeHidden = true;
-        this.clearPendingPauseTimer();
-        this.clearVolumeRamp();
-        try {
-          this.audioEl.pause();
-        } catch {
-          // Ignore pause errors
-        }
-        this.currentGain = 0;
-        if (this.webAudioConnected && this.gainNode) {
-          const ctx = soundEngine.getAudioContext();
-          if (ctx) {
-            try {
-              const now = ctx.currentTime;
-              this.gainNode.gain.cancelScheduledValues(now);
-              this.gainNode.gain.setValueAtTime(0, now);
-            } catch {
-              // Ignore gain reset error
-            }
-          }
-        }
-        this.syncAudioElementDataset();
-      }
-    } else if (this.wasPlayingBeforeHidden && !this.userPaused && this.isPlaying) {
+      this.pauseForBackground();
+    } else if (
+      shouldResumeBgmAfterVisibility({
+        wasPlayingBeforeHidden: this.wasPlayingBeforeHidden,
+        userPaused: this.userPaused,
+        isPlaying: this.isPlaying,
+        hasActiveVoiceActivity: this.activeVoiceReasons.size > 0,
+        isDocumentHidden: document.hidden,
+      })
+    ) {
       this.wasPlayingBeforeHidden = false;
       const el = this.audioEl;
       if (!el) return;
       void soundEngine.resumeSharedContext().then(() => {
-        if (document.hidden || this.userPaused || !this.isPlaying) return;
+        if (
+          document.hidden ||
+          this.userPaused ||
+          !this.isPlaying ||
+          this.activeVoiceReasons.size > 0
+        ) {
+          return;
+        }
         el.playbackRate = 1.0;
         void el
           .play()
           .then(() => {
-            if (!this.isPlaying || this.userPaused) {
+            if (!this.isPlaying || this.userPaused || this.activeVoiceReasons.size > 0) {
               el.pause();
               return;
             }
@@ -464,10 +488,102 @@ export class BirthdayMusicPlayer {
     }
   };
 
+  private readonly handlePageHide = (): void => {
+    this.pauseForBackground();
+  };
+
   private ensureVisibilityListener(): void {
     if (typeof document === 'undefined' || this.visibilityListenerAttached) return;
     this.visibilityListenerAttached = true;
     document.addEventListener('visibilitychange', this.handleVisibilityChange);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', this.handlePageHide);
+    }
+  }
+
+  /**
+   * Smoothly fades out & pauses background music while a Voice Note is recording or playing.
+   * Reference-counted by `reason` so overlapping preview/record transitions never clash.
+   */
+  public pauseForVoiceActivity(reason: string = 'voice_note'): void {
+    const wasEmpty = this.activeVoiceReasons.size === 0;
+    this.activeVoiceReasons.add(reason);
+    if (!wasEmpty) return;
+
+    const el = this.audioEl;
+    if (this.isPlaying && !this.userPaused && el) {
+      this.wasPlayingBeforeVoiceActivity = true;
+      this.clearPendingPauseTimer();
+      this.rampGainTo(0, VOICE_ACTIVITY_FADE_OUT_MS, this.currentGain);
+      if (typeof window !== 'undefined') {
+        this.pauseTimerId = window.setTimeout(() => {
+          this.pauseTimerId = null;
+          if (this.activeVoiceReasons.size > 0 && this.audioEl) {
+            try {
+              this.audioEl.pause();
+            } catch {
+              // Ignore pause errors
+            }
+          }
+        }, VOICE_ACTIVITY_FADE_OUT_MS + 20);
+      } else {
+        try {
+          el.pause();
+        } catch {
+          // Ignore pause errors
+        }
+      }
+    } else {
+      this.wasPlayingBeforeVoiceActivity = false;
+    }
+  }
+
+  /**
+   * Releases a voice-activity hold and smoothly fades background music back in over 350ms
+   * ONLY if it was playing beforehand, not manually paused, and tab is visible.
+   */
+  public resumeAfterVoiceActivity(reason: string = 'voice_note'): void {
+    this.activeVoiceReasons.delete(reason);
+    if (this.activeVoiceReasons.size > 0) return;
+
+    const shouldResume =
+      this.wasPlayingBeforeVoiceActivity &&
+      !this.userPaused &&
+      this.isPlaying &&
+      (typeof document === 'undefined' || !document.hidden);
+
+    this.wasPlayingBeforeVoiceActivity = false;
+    this.wasPlayingBeforeHidden = false;
+
+    if (!shouldResume) return;
+    const el = this.audioEl;
+    if (!el) return;
+
+    this.clearPendingPauseTimer();
+    void soundEngine.resumeSharedContext().then(() => {
+      if (
+        this.activeVoiceReasons.size > 0 ||
+        this.userPaused ||
+        !this.isPlaying ||
+        (typeof document !== 'undefined' && document.hidden)
+      ) {
+        return;
+      }
+      el.playbackRate = 1.0;
+      void el
+        .play()
+        .then(() => {
+          if (this.activeVoiceReasons.size > 0 || this.userPaused || !this.isPlaying) {
+            el.pause();
+            return;
+          }
+          const nextGain = resolveEffectiveMusicGain(this.vibeMode, this.activeDucks);
+          this.rampGainTo(nextGain, VOICE_ACTIVITY_RESUME_FADE_MS, 0);
+        })
+        .catch(() => {
+          // Silent autoplay fallback
+        });
+    });
   }
 
   /**
@@ -914,8 +1030,13 @@ export class BirthdayMusicPlayer {
     this.detachUnlockListeners();
     if (typeof document !== 'undefined' && this.visibilityListenerAttached) {
       document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('pagehide', this.handlePageHide);
+      }
       this.visibilityListenerAttached = false;
     }
+    this.activeVoiceReasons.clear();
+    this.wasPlayingBeforeVoiceActivity = false;
     this.isPlaying = false;
     this.activeDucks = {};
     if (this.sourceNode) {
@@ -941,3 +1062,11 @@ export class BirthdayMusicPlayer {
 }
 
 export const bgMusicPlayer = new BirthdayMusicPlayer();
+
+export function pauseBgmForVoiceActivity(reason: string = 'voice_note'): void {
+  bgMusicPlayer.pauseForVoiceActivity(reason);
+}
+
+export function resumeBgmAfterVoiceActivity(reason: string = 'voice_note'): void {
+  bgMusicPlayer.resumeAfterVoiceActivity(reason);
+}

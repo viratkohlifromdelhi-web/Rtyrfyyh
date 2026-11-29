@@ -193,7 +193,12 @@ export function RunawayAgreementSection({ onAcceptConfetti }: RunawayAgreementSe
                     ref={yesBtnRef}
                     type="button"
                     onClick={handleAccept}
-                    className="relative z-10 inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-[#3B1535] px-7 py-3 text-sm font-semibold text-[#FFFDF8] shadow-[0_14px_28px_-10px_rgba(59,21,53,0.45)] transition-transform duration-150 hover:-translate-y-0.5 hover:bg-[#57214F] active:scale-[0.97] cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#C2377E]"
+                    style={{
+                      background: 'linear-gradient(135deg, #EB6392 0%, #CE3B6E 100%)',
+                      border: '1px solid rgba(255, 224, 178, 0.65)',
+                      boxShadow: '0 8px 20px rgba(206, 59, 110, 0.24)',
+                    }}
+                    className="relative z-10 inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full px-7 py-3 text-sm font-bold text-[#FFFDFB] transition-all duration-150 hover:-translate-y-0.5 hover:brightness-[1.03] active:translate-y-[1.5px] active:scale-[0.98] cursor-pointer whitespace-nowrap focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#D94B7D]"
                   >
                     Yes, I accept 👑
                   </button>
@@ -220,8 +225,12 @@ export function RunawayAgreementSection({ onAcceptConfetti }: RunawayAgreementSe
                   style={{
                     transform: `translate3d(${noPos.x}px, ${noPos.y}px, 0)`,
                     opacity: hasMeasured ? 1 : 0,
+                    background: 'linear-gradient(135deg, #FFF7FA 0%, #FDE5EF 100%)',
+                    border: '1.5px solid #ECB5CA',
+                    color: '#6B294B',
+                    boxShadow: '0 4px 12px rgba(180, 72, 118, 0.10)',
                   }}
-                  className={`absolute top-0 left-0 z-20 inline-flex min-h-[48px] min-w-[104px] items-center justify-center rounded-full border-2 border-[#3B1535]/20 bg-[#FFE4F0] px-6 py-2.5 text-sm font-semibold text-[#3B1535] shadow-sm select-none cursor-pointer whitespace-nowrap hover:bg-[#FFD6E8] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C2377E] ${
+                  className={`absolute top-0 left-0 z-20 inline-flex min-h-[48px] min-w-[104px] items-center justify-center rounded-full px-6 py-2.5 text-sm font-semibold select-none cursor-pointer whitespace-nowrap hover:brightness-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D94B7D] ${
                     dodgeCount > 0
                       ? 'transition-transform duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]'
                       : ''
@@ -250,7 +259,14 @@ export function RunawayAgreementSection({ onAcceptConfetti }: RunawayAgreementSe
               data-testid="runaway-accepted-banner"
               className="animate-dramatic-reveal mx-auto mt-7 max-w-xl rounded-3xl border-2 border-[#E6B3D4] bg-gradient-to-br from-[#FFE4F0]/80 via-[#FFFDF8] to-[#FFE898]/45 px-6 py-8 shadow-sm sm:px-8"
             >
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#3B1535] text-[#FFE898] shadow-sm">
+              <div
+                style={{
+                  background: 'linear-gradient(135deg, #EB6392 0%, #CE3B6E 100%)',
+                  border: '1px solid rgba(255, 224, 178, 0.65)',
+                  boxShadow: '0 8px 20px rgba(206, 59, 110, 0.22)',
+                }}
+                className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl text-[#FFFDFB]"
+              >
                 <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
               </div>
 

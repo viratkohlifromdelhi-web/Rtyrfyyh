@@ -4,6 +4,9 @@ import {
   doc,
   getDocFromServer,
   getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   type Firestore,
 } from 'firebase/firestore';
 import {
@@ -62,10 +65,20 @@ let initError: unknown = null;
 
 try {
   appInstance = getApps().length > 0 ? getApp() : initializeApp(FIREBASE_CONFIG);
-  dbInstance = getFirestore(
-    appInstance,
-    'ai-studio-sparklebirth-a0b84cb4-d4cc-4884-8dcf-d62c60302c42',
-  );
+  try {
+    dbInstance = initializeFirestore(
+      appInstance,
+      {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      FIRESTORE_DATABASE_ID,
+    );
+  } catch {
+    // Fallback when Firestore was already initialized or IndexedDB is restricted (private browsing)
+    dbInstance = getFirestore(appInstance, FIRESTORE_DATABASE_ID);
+  }
   authInstance = getAuth(appInstance);
 } catch (error) {
   initError = error;
@@ -170,11 +183,17 @@ let connectionTested = false;
 
 export async function testFirestoreConnection(): Promise<void> {
   if (connectionTested || !db || typeof window === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
   connectionTested = true;
   try {
     await getDocFromServer(doc(db, 'site_config', 'gift_vault'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.onLine !== false &&
+      error instanceof Error &&
+      error.message.includes('the client is offline')
+    ) {
       console.error('Please check your Firebase configuration.');
     }
   }

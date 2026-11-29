@@ -212,7 +212,8 @@ export function BaadMeRevealSection({ onLightboxChange }: BaadMeRevealSectionPro
       className="relative z-[2] mx-auto w-full px-4 py-8 sm:px-6 sm:py-12"
     >
       <div
-        className="relative mx-auto w-full max-w-[var(--card-max)] rounded-[var(--card-radius)] border border-[rgba(217,75,125,0.20)] bg-gradient-to-b from-[#FFFDF9] to-[#FFF5F8] px-[var(--card-pad-x)] py-[var(--card-pad-y)] text-center shadow-[0_14px_34px_-16px_rgba(176,62,106,0.16)]"
+        className="relative mx-auto w-full max-w-[var(--card-max)] rounded-[var(--card-radius)] border border-[#F4C2D7] px-[var(--card-pad-x)] py-[var(--card-pad-y)] text-center shadow-[0_14px_34px_-16px_rgba(176,62,106,0.16)]"
+        style={{ background: 'linear-gradient(160deg, #FFF5F9 0%, #FFE4EF 100%)' }}
       >
           {/* Subtle decorative corner blush glow */}
           <div

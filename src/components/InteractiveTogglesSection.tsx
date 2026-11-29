@@ -156,7 +156,7 @@ export function InteractiveTogglesSection({
                 className={`inline-block h-6 w-6 rounded-full shadow-sm transition-transform duration-200 ${
                   isNoFilterActive
                     ? 'translate-x-7 bg-[#FFFDFB]'
-                    : 'translate-x-1 bg-[#3A1233]'
+                    : 'translate-x-1 bg-[#D94B7D]'
                 }`}
               />
             </button>
@@ -182,9 +182,9 @@ export function InteractiveTogglesSection({
               aria-checked={friendOverride}
               aria-label="Toggle Friend List Override"
               onClick={onToggleFriendOverride}
-              className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3A1233] ${
+              className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D94B7D] ${
                 friendOverride
-                  ? 'border-[#3A1233] bg-[#3A1233]'
+                  ? 'border-[#CE3B6E] bg-[#D94B7D]'
                   : 'border-[#D7BCE5] bg-[#FFFDFB]'
               }`}
             >
@@ -192,7 +192,7 @@ export function InteractiveTogglesSection({
                 aria-hidden="true"
                 className={`inline-block h-6 w-6 rounded-full shadow-sm transition-transform duration-200 ${
                   friendOverride
-                    ? 'translate-x-7 bg-[#FFE6F0]'
+                    ? 'translate-x-7 bg-[#FFFDFB]'
                     : 'translate-x-1 bg-[#D94B7D]'
                 }`}
               />
@@ -220,9 +220,9 @@ export function InteractiveTogglesSection({
               aria-checked={sparkleRain}
               aria-label="Toggle Sparkle Rain"
               onClick={onToggleSparkleRain}
-              className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3A1233] ${
+              className={`relative inline-flex h-8 w-14 shrink-0 items-center rounded-full border transition-colors duration-200 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D94B7D] ${
                 sparkleRain
-                  ? 'border-[#3A1233] bg-[#3A1233]'
+                  ? 'border-[#CE3B6E] bg-[#D94B7D]'
                   : 'border-[#DEC37B] bg-[#FFFDFB]'
               }`}
             >
@@ -230,7 +230,7 @@ export function InteractiveTogglesSection({
                 aria-hidden="true"
                 className={`inline-block h-6 w-6 rounded-full shadow-sm transition-transform duration-200 ${
                   sparkleRain
-                    ? 'translate-x-7 bg-[#FFF3C4]'
+                    ? 'translate-x-7 bg-[#FFF9E2]'
                     : 'translate-x-1 bg-[#D94B7D]'
                 }`}
               />
@@ -274,7 +274,11 @@ export function InteractiveTogglesSection({
               >
                 <span
                   aria-hidden="true"
-                  className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-[#3A1233] shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  style={{
+                    background: 'linear-gradient(135deg, #EB6392 0%, #CE3B6E 100%)',
+                    boxShadow: '0 4px 12px rgba(206, 59, 110, 0.24)',
+                  }}
+                  className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                     friendOverride ? 'translate-x-full' : 'translate-x-0'
                   }`}
                 />

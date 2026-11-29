@@ -1383,27 +1383,27 @@ body.stage-scroll-locked {
 }
 
 .hero-btn-primary {
-  background-color: #3A1233;
-  color: #FFF6F9;
+  background: linear-gradient(135deg, #EB6392 0%, #CE3B6E 100%);
+  color: #FFFDFB;
+  font-weight: 700;
+  border: 1px solid rgba(255, 224, 178, 0.65);
   box-shadow:
-    inset 0 0 0 1px rgba(232, 200, 146, 0.36),
-    0 4px 0 #1E071A,
-    0 10px 22px -6px rgba(58, 18, 51, 0.34);
+    0 4px 0 #A82756,
+    0 10px 22px rgba(206, 59, 110, 0.26);
   transform: translate3d(0, 0, 0);
-  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 130ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease;
+  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 130ms cubic-bezier(0.22, 1, 0.36, 1), filter 150ms ease;
 }
 
 .hero-btn-primary:hover {
-  background-color: #46173E;
+  filter: brightness(1.03);
 }
 
 .hero-btn-primary:active,
 .hero-btn-primary[data-pressed="true"] {
-  transform: translate3d(0, 3px, 0);
+  transform: translate3d(0, 1.5px, 0) scale(0.98);
   box-shadow:
-    inset 0 0 0 1px rgba(232, 200, 146, 0.36),
-    0 1px 0 #1E071A,
-    0 4px 12px -4px rgba(58, 18, 51, 0.3);
+    0 2px 0 #A82756,
+    0 5px 14px rgba(206, 59, 110, 0.20);
 }
 
 .hero-btn-secondary {
@@ -4504,7 +4504,7 @@ html.redmi-pad-2-pro.redmi-pad-landscape {
   --card-max: min(76vw, 920px);
   --card-wide-max: min(76vw, 920px);
   --header-max: min(76vw, 920px);
-  --header-h: 54px;
+  --header-h: 58px;
   --card-pad-y: 28px;
   --card-pad-x: 36px;
   --card-radius: 32px;
@@ -5193,4 +5193,212 @@ html.redmi-pad-2-pro [data-testid="keepsake-preview-modal"] > div,
 html.redmi-pad-2-pro [data-testid="baad-me-lightbox"] > div {
   max-height: calc(var(--rp-vh, 100dvh) - 32px) !important;
 }
+
+/* ============================================================================
+   TOPBAR COMPACT CONTROLS (EXACT MATCHED HEIGHTS & FROSTED ROSE BLUSH PILL)
+   Exempt from broad 44px touch overrides & rem inflation so Mute circle NEVER
+   touches the top edge or bottom hairline border of TopBar.
+   ============================================================================ */
+.topbar-mute-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px !important;
+  min-height: 34px !important;
+  padding: 0 !important;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1.25px solid #ECC0D3;
+  background: #FFF9FB;
+  color: #C83668;
+  box-shadow: 0 2px 8px rgba(206, 59, 110, 0.08);
+}
+
+.topbar-mute-btn:hover {
+  background: #FCEBF2;
+}
+
+.topbar-mute-btn--muted {
+  background: rgba(255, 250, 252, 0.92);
+  border-color: #EED5E0;
+  color: #9A7487;
+  box-shadow: none;
+}
+
+.topbar-mute-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.topbar-now-playing-pill {
+  height: 34px;
+  min-height: 34px !important;
+  padding: 0 12px;
+  line-height: 1;
+}
+
+.topbar-now-playing-pill--playing {
+  background: linear-gradient(135deg, #FCE4EE 0%, #F8CFE0 100%);
+  border: 1.25px solid #EBACC6;
+  color: #8F1F4B;
+  box-shadow: 0 3px 10px rgba(206, 59, 110, 0.12);
+}
+
+.topbar-now-playing-pill--playing:hover {
+  filter: brightness(0.98);
+}
+
+.topbar-now-playing-pill--paused {
+  background: rgba(255, 250, 252, 0.92);
+  border: 1.25px solid #EED5E0;
+  color: #7A4A63;
+}
+
+.topbar-now-playing-pill--paused:hover {
+  background: #FFF2F7;
+  border-color: #E8BED0;
+}
+
+.topbar-now-playing-pill--hint {
+  background: linear-gradient(135deg, #FFF0F6 0%, #FCE0EC 100%);
+  border: 1.25px solid #E9A9C5;
+  color: #8F1F4B;
+  box-shadow: 0 4px 12px rgba(206, 59, 110, 0.14);
+}
+
+@media (min-width: 640px) {
+  .topbar-mute-btn {
+    width: 36px;
+    height: 36px;
+    min-width: 36px !important;
+    min-height: 36px !important;
+  }
+
+  .topbar-mute-icon {
+    width: 17px;
+    height: 17px;
+  }
+
+  .topbar-now-playing-pill {
+    height: 36px;
+    min-height: 36px !important;
+    padding: 0 14px;
+  }
+}
+
+/* Redmi Pad 2 Pro: crisp 38px paired header controls with >= 10px vertical air */
+html.redmi-pad-2-pro .topbar-mute-btn {
+  width: 38px !important;
+  height: 38px !important;
+  min-width: 38px !important;
+  min-height: 38px !important;
+}
+
+html.redmi-pad-2-pro .topbar-mute-icon {
+  width: 18px !important;
+  height: 18px !important;
+}
+
+html.redmi-pad-2-pro .topbar-now-playing-pill {
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 15px !important;
+  font-size: 13.5px !important;
+}
+
+/* Hidden scrollbar utility for narrow phone simulator pill strip */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* ============================================================================
+   STANDALONE PWA MODE ADAPTATION (html.pwa-standalone)
+   Scoped strictly to installed standalone mode & ?preview_pwa=1.
+   Zero impact on normal browser visits!
+   ============================================================================ */
+html.pwa-standalone .topbar-header {
+  padding-top: max(8px, env(safe-area-inset-top, 0px)) !important;
+  height: auto !important;
+  min-height: calc(var(--header-h) + max(8px, env(safe-area-inset-top, 0px))) !important;
+}
+
+html.pwa-standalone [data-testid="backstory-section"] [data-testid^="backstory-chapter-"] {
+  top: calc(var(--header-h, 60px) + max(8px, env(safe-area-inset-top, 0px)) + 14px) !important;
+}
+
+html.pwa-standalone [data-testid="backstory-section"] [data-testid="backstory-chapter-II"] {
+  top: calc(var(--header-h, 60px) + max(8px, env(safe-area-inset-top, 0px)) + 28px) !important;
+}
+
+html.pwa-standalone [data-testid="backstory-section"] [data-testid="backstory-chapter-III"] {
+  top: calc(var(--header-h, 60px) + max(8px, env(safe-area-inset-top, 0px)) + 42px) !important;
+}
+
+html.pwa-standalone [data-testid="modino-pet-dock"] {
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+html.pwa-standalone [data-testid="floating-confetti-btn"] {
+  margin-bottom: 0;
+}
+
+html.pwa-standalone div:has(> [data-testid="floating-confetti-btn"]) {
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+html.pwa-standalone [data-testid="pwa-install-pill-btn"] {
+  display: none !important;
+}
+
+/* Redmi Pad 2 Pro Standalone PWA Taller-Screen Polish (800x1245 & 1280x765) */
+html.redmi-pad-2-pro.pwa-standalone [data-testid="midnight-lock-overlay"] .card-container {
+  padding: clamp(28px, 4.4dvh, 48px) 40px !important;
+}
+
+html.redmi-pad-2-pro.pwa-standalone.redmi-pad-landscape [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-stage-wrapper"] {
+  height: calc(100dvh - 74px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+  max-height: calc(100dvh - 74px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+  width: min(96vw, calc((100dvh - 74px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 16 / 9)) !important;
+  max-width: 96vw !important;
+}
+
+html.redmi-pad-2-pro.pwa-standalone.redmi-pad-portrait [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-stage-wrapper"] {
+  width: 94vw !important;
+  max-width: 94vw !important;
+  max-height: calc(100dvh - 96px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+}
+
+html.redmi-pad-2-pro.pwa-standalone [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-intro-video"] {
+  object-fit: contain !important;
+}
+
+html.redmi-pad-2-pro.pwa-standalone [data-testid="origin-story-play"] > div.relative.z-10 {
+  padding-top: calc(12px + env(safe-area-inset-top, 0px)) !important;
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+html.redmi-pad-2-pro.pwa-standalone [data-testid="origin-story-play"] > div.relative.z-10 > main > div {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
+  max-height: 64dvh !important;
+}
+
+html.redmi-pad-2-pro.pwa-standalone.redmi-pad-landscape [data-testid="tapli-stage-button"] {
+  height: clamp(330px, 48dvh, 430px) !important;
+  max-width: 440px !important;
+}
+
+html.redmi-pad-2-pro.pwa-standalone [data-testid="keepsake-preview-modal"] > div,
+html.redmi-pad-2-pro.pwa-standalone [data-testid="baad-me-lightbox"] > div,
+html.redmi-pad-2-pro.pwa-standalone [data-testid="midnight-bypass-modal"] {
+  max-height: calc(100dvh - 36px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+}
+
 

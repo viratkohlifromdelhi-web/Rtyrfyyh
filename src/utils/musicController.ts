@@ -37,7 +37,9 @@ export const AUTOPLAY_HANDOFF_FADE_MS = 1500;
 export const UNLOCK_FADE_MS = 1200;
 export const REPLAY_FADE_OUT_MS = 400;
 export const MODE_TRANSITION_MS = 1000;
-export const VISIBILITY_RESUME_FADE_MS = 800;
+export const VISIBILITY_RESUME_FADE_MS = 350;
+export const VOICE_ACTIVITY_FADE_OUT_MS = 220;
+export const VOICE_ACTIVITY_RESUME_FADE_MS = 350;
 
 // Smart interactive ducking parameters (proportionally scaled to 0.225 base volume)
 export const WHEEL_DUCK_GAIN = 0.06;
@@ -140,4 +142,24 @@ export function shouldTriggerAutoplayUnlock(params: {
   isPlaying: boolean;
 }): boolean {
   return params.awaitingUnlock && !params.userPaused && !params.isPlaying;
+}
+
+/**
+ * Determines whether background music should smoothly resume after returning to visibility
+ * or finishing a Voice Note recording/playback session.
+ */
+export function shouldResumeBgmAfterVisibility(params: {
+  wasPlayingBeforeHidden: boolean;
+  userPaused: boolean;
+  isPlaying: boolean;
+  hasActiveVoiceActivity: boolean;
+  isDocumentHidden: boolean;
+}): boolean {
+  return (
+    params.wasPlayingBeforeHidden &&
+    !params.userPaused &&
+    params.isPlaying &&
+    !params.hasActiveVoiceActivity &&
+    !params.isDocumentHidden
+  );
 }

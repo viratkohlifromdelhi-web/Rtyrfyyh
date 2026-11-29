@@ -574,9 +574,12 @@ export function CaseFileSection({ onLightboxChange }: CaseFileSectionProps = {})
       id="case-file"
       data-testid="case-file-section"
       data-folder-phase={phase}
-      className="cv-auto-section relative z-[2] scroll-mt-16 bg-transparent py-16 sm:py-24"
+      className="cv-auto-section relative z-[2] scroll-mt-16 bg-transparent px-4 py-12 sm:px-6 sm:py-16"
     >
-      <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+      <div
+        className="mx-auto max-w-[var(--card-max)] rounded-[var(--card-radius)] border border-[#ECD8A1] px-[var(--card-pad-x)] py-[var(--card-pad-y)] shadow-[0_14px_34px_-16px_rgba(186,142,56,0.16)]"
+        style={{ background: 'linear-gradient(160deg, #FFFBF0 0%, #FFF4D6 100%)' }}
+      >
         {/* Section Header */}
         <div className="mx-auto max-w-xl text-center">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FCE7F0] px-3.5 py-1 text-xs font-bold tracking-[0.08em] text-[#D94B7D]">

@@ -635,9 +635,9 @@ export function TapliArenaSection() {
           margin: '28px auto',
           padding: 'var(--card-pad-y) var(--card-pad-x)',
           borderRadius: 'var(--card-radius)',
-          background: 'linear-gradient(180deg, #FFFDF9 0%, #FFF5F8 100%)',
-          border: '1px solid rgba(217, 75, 125, 0.22)',
-          boxShadow: '0 14px 34px -16px rgba(176, 62, 106, 0.16)',
+          background: 'linear-gradient(160deg, #FFF7F0 0%, #FFE9D6 100%)',
+          border: '1px solid #F4C9A8',
+          boxShadow: '0 14px 34px -16px rgba(196, 114, 62, 0.16)',
           position: 'relative',
           zIndex: 2,
         }}

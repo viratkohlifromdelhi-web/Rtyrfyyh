@@ -1117,11 +1117,14 @@ export function InfinityVaultSection({
       data-testid="infinity-vault-section"
       data-vault-phase={phase}
       data-animations-active={String(animationsActive)}
-      className={`cv-auto-section relative z-[2] bg-transparent py-14 sm:py-20 ${
+      className={`cv-auto-section relative z-[2] bg-transparent px-4 py-12 sm:px-6 sm:py-16 ${
         animationsActive ? '' : 'anim-paused'
       }`}
     >
-      <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+      <div
+        className="mx-auto max-w-4xl rounded-[var(--card-radius)] border border-[#D8C7FA] px-4 py-8 shadow-[0_14px_34px_-16px_rgba(122,82,176,0.16)] sm:px-8 sm:py-10"
+        style={{ background: 'linear-gradient(160deg, #F8F4FF 0%, #EDE4FF 100%)' }}
+      >
         {/* Clean Editorial Section Header on Soft Rose-Cream (#FFF6F9) */}
         <div className="mb-8 text-center sm:mb-10">
           <p className="text-[11px] font-semibold uppercase tracking-[0.22em] text-[#8F5A6E]">

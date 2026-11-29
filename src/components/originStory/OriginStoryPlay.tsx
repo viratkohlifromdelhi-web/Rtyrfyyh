@@ -276,6 +276,31 @@ export default function OriginStoryPlay({
     audioRef.current?.setMuted(isMuted);
   }, [isMuted]);
 
+  // Smart Background Audio Pause for Stage 3: silence active SFX & kiss track when app hides or screen locks
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+
+    const silenceStage3Audio = () => {
+      activeKissSessionRef.current = null;
+      setIsKissAudioPlaying(false);
+      stopKissAudio(false);
+      audioRef.current?.fadeOutAllAndStop(0);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        silenceStage3Audio();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', silenceStage3Audio);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', silenceStage3Audio);
+    };
+  }, []);
+
   /**
    * Starts Scene 5's singleton kiss track immediately (0ms) with a unique session key.
    * Calling this directly inside user-tap handlers (`Next >`, `< Back`, `Replay Kiss`)

@@ -519,7 +519,7 @@ export function HeroSection({
                   onPointerUp={() => setPrimaryPressed(false)}
                   onPointerLeave={() => setPrimaryPressed(false)}
                   onPointerCancel={() => setPrimaryPressed(false)}
-                  className="hero-btn-primary relative inline-flex min-w-[220px] cursor-pointer items-center justify-center gap-2.5 overflow-hidden rounded-full px-[26px] py-[14px] text-sm font-medium tracking-[0.01em] whitespace-nowrap shrink-0 select-none focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#D94B7D]"
+                  className="hero-btn-primary relative inline-flex min-w-[220px] cursor-pointer items-center justify-center gap-2.5 overflow-hidden rounded-full px-[26px] py-[14px] text-sm font-bold tracking-[0.01em] whitespace-nowrap shrink-0 select-none focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-[#D94B7D]"
                 >
                   {popBurstCount > 0 && (
                     <span

@@ -482,6 +482,83 @@
         "sentAtMs",
         "expiresAtMs"
       ]
+    },
+    "DeveloperVoiceNote": {
+      "title": "DeveloperVoiceNote",
+      "description": "Metadata document for an unlimited-duration voice note sent by Morgan to the developer, stored at /developer_voice_notes/{noteId}.",
+      "type": "object",
+      "properties": {
+        "noteId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "mimeType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "durationSec": {
+          "type": "integer"
+        },
+        "sizeBytes": {
+          "type": "integer"
+        },
+        "chunkCount": {
+          "type": "integer"
+        },
+        "deviceType": {
+          "type": "string",
+          "enum": ["Mobile", "Tablet", "Desktop"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAtMs": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "noteId",
+        "title",
+        "mimeType",
+        "durationSec",
+        "sizeBytes",
+        "chunkCount",
+        "deviceType",
+        "createdAt",
+        "createdAtMs"
+      ]
+    },
+    "DeveloperVoiceNoteChunk": {
+      "title": "DeveloperVoiceNoteChunk",
+      "description": "Ordered 360 KB base64 audio slice stored under /developer_voice_notes/{noteId}/chunks/{chunkId}.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "integer"
+        },
+        "data": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "index",
+        "data",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -526,6 +603,18 @@
         "$ref": "#/entities/TimeCapsule"
       },
       "description": "Append-only wax-sealed 18th birthday time capsule letters for 03 Dec 2027. Public create-only with strict schema validation; read/list/delete strictly restricted to verified site owners."
+    },
+    "/developer_voice_notes/{noteId}": {
+      "schema": {
+        "$ref": "#/entities/DeveloperVoiceNote"
+      },
+      "description": "Voice note metadata documents sent to the developer. Public create-only with strict schema validation; read/list/delete strictly restricted to verified site owners."
+    },
+    "/developer_voice_notes/{noteId}/chunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/DeveloperVoiceNoteChunk"
+      },
+      "description": "Ordered base64 audio chunks nested under a voice note. Public create-only when parent voice note exists; read/list/delete strictly restricted to verified site owners."
     }
   }
 }

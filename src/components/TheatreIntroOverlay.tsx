@@ -771,6 +771,51 @@ export const TheatreIntroOverlay = forwardRef<TheatreIntroOverlayHandle, Theatre
       };
     }, []);
 
+    // Smart Background Audio Pause for Stage 2: pause intro video when tab/app goes to background
+    // or screen locks, and resume cleanly when returning while active.
+    useEffect(() => {
+      if (typeof document === 'undefined' || typeof window === 'undefined') return;
+      let pausedByVisibility = false;
+
+      const handleBackgroundPause = () => {
+        const video = videoRef.current;
+        if (!video || videoMissingRef.current || phaseRef.current === 'done') return;
+        if (!video.paused) {
+          pausedByVisibility = true;
+          try {
+            video.pause();
+          } catch {
+            // Ignore pause errors
+          }
+        }
+      };
+
+      const handleVisibilityChange = () => {
+        if (document.hidden) {
+          handleBackgroundPause();
+        } else if (pausedByVisibility) {
+          pausedByVisibility = false;
+          const video = videoRef.current;
+          if (
+            video &&
+            !videoMissingRef.current &&
+            (phaseRef.current === 'opening' || phaseRef.current === 'playing')
+          ) {
+            void video.play().catch(() => {
+              // Ignore browser gesture requirements after resume
+            });
+          }
+        }
+      };
+
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+      window.addEventListener('pagehide', handleBackgroundPause);
+      return () => {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+        window.removeEventListener('pagehide', handleBackgroundPause);
+      };
+    }, []);
+
     // Reset unified stage wrapper inline styles cleanly when switching to visually hidden audioOnly mode
     useEffect(() => {
       if (phase === 'audioOnly' && stageWrapperRef.current) {
@@ -1932,7 +1977,12 @@ export const TheatreIntroOverlay = forwardRef<TheatreIntroOverlayHandle, Theatre
                   type="button"
                   data-testid="theatre-sound-btn"
                   onClick={handleTapForSound}
-                  className="relative inline-flex min-h-[40px] items-center gap-2 rounded-full border border-[#EBAEC7] bg-[#3A1233] px-5 py-2 text-xs font-bold text-[#FFFDFB] transition-transform duration-150 hover:bg-[#521C49] active:scale-[0.96] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D94B7D]"
+                  style={{
+                    background: 'linear-gradient(135deg, #EB6392 0%, #CE3B6E 100%)',
+                    border: '1px solid rgba(255, 224, 178, 0.65)',
+                    boxShadow: '0 8px 20px rgba(206, 59, 110, 0.24)',
+                  }}
+                  className="relative inline-flex min-h-[40px] items-center gap-2 rounded-full px-5 py-2 text-xs font-bold text-[#FFFDFB] transition-all duration-150 hover:brightness-[1.03] active:translate-y-[1.5px] active:scale-[0.98] cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D94B7D]"
                 >
                   <span
                     aria-hidden="true"

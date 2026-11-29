@@ -3,6 +3,8 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import { isPadSimulatorActive } from './utils/padSimulator';
+import { initProactiveOfflineEngine } from './utils/offlinePrecache';
+import { registerBirthdayServiceWorker } from './utils/pwaInstall';
 import { initRedmiPadProfile } from './utils/redmiPadProfile';
 
 function detectPadSimulatorMode(): boolean {
@@ -20,6 +22,8 @@ const isSimulatorSession = detectPadSimulatorMode();
 
 if (!isSimulatorSession) {
   initRedmiPadProfile();
+  registerBirthdayServiceWorker();
+  initProactiveOfflineEngine();
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {

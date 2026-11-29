@@ -510,5 +510,76 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isValidId(capsuleId) && isOwner();
     }
+
+    // =========================================================================
+    // Validation Blueprint & Collection Rules: /developer_voice_notes/{noteId}
+    // =========================================================================
+    function isValidVoiceNoteMeta(data, noteId) {
+      return data.keys().hasAll([
+          'noteId', 'title', 'mimeType', 'durationSec', 'sizeBytes',
+          'chunkCount', 'deviceType', 'createdAt', 'createdAtMs'
+        ])
+        && data.keys().hasOnly([
+          'noteId', 'title', 'mimeType', 'durationSec', 'sizeBytes',
+          'chunkCount', 'deviceType', 'createdAt', 'createdAtMs'
+        ])
+        && data.noteId is string
+        && data.noteId == noteId
+        && data.title is string
+        && data.title.size() <= 80
+        && data.mimeType is string
+        && data.mimeType.size() >= 1
+        && data.mimeType.size() <= 80
+        && data.durationSec is int
+        && data.durationSec >= 1
+        && data.durationSec <= 86400
+        && data.sizeBytes is int
+        && data.sizeBytes >= 1
+        && data.sizeBytes <= 72000000
+        && data.chunkCount is int
+        && data.chunkCount >= 1
+        && data.chunkCount <= 200
+        && data.deviceType is string
+        && data.deviceType in ['Mobile', 'Tablet', 'Desktop']
+        && data.createdAt is timestamp
+        && data.createdAt == request.time
+        && data.createdAtMs is int
+        && data.createdAtMs > 1700000000000
+        && data.createdAtMs < 4102444800000;
+    }
+
+    function isValidVoiceNoteChunk(data) {
+      return data.keys().hasAll(['index', 'data', 'createdAt'])
+        && data.keys().hasOnly(['index', 'data', 'createdAt'])
+        && data.index is int
+        && data.index >= 0
+        && data.index < 200
+        && data.data is string
+        && data.data.size() >= 1
+        && data.data.size() <= 600000
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    match /developer_voice_notes/{noteId} {
+      allow get: if isValidId(noteId) && isOwner();
+      allow list: if isOwner();
+      allow create: if isValidId(noteId)
+        && isValidVoiceNoteMeta(incoming(), noteId);
+      allow update: if false;
+      allow delete: if isValidId(noteId) && isOwner();
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(noteId) && isValidId(chunkId) && isOwner();
+        allow list: if isValidId(noteId) && isOwner();
+        allow create: if isValidId(noteId)
+          && isValidId(chunkId)
+          && chunkId.matches('^[0-9]{4}$')
+          && exists(/databases/$(database)/documents/developer_voice_notes/$(noteId))
+          && isValidVoiceNoteChunk(incoming());
+        allow update: if false;
+        allow delete: if isValidId(noteId) && isValidId(chunkId) && isOwner();
+      }
+    }
   }
 }

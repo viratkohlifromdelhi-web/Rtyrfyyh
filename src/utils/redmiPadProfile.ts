@@ -15,6 +15,7 @@
 export const REDMI_PAD_CLASS = 'redmi-pad-2-pro';
 export const REDMI_PAD_PORTRAIT_CLASS = 'redmi-pad-portrait';
 export const REDMI_PAD_LANDSCAPE_CLASS = 'redmi-pad-landscape';
+export const PWA_STANDALONE_CLASS = 'pwa-standalone';
 export const REDMI_PAD_MODEL_REGEX = /2509BRP2DI/i;
 
 export type RedmiPadOrientation = 'portrait' | 'landscape';
@@ -47,6 +48,34 @@ export function hasRedmiPadPreviewParam(search?: string): boolean {
   } catch {
     return /(?:^|[?&])preview_pad=1(?:&|$)/.test(search);
   }
+}
+
+/**
+ * Pure check for `?preview_pwa=1` standalone PWA simulator override.
+ */
+export function hasPwaPreviewParam(search?: string): boolean {
+  if (!search) return false;
+  try {
+    const normalized = search.startsWith('?') ? search.slice(1) : search;
+    const params = new URLSearchParams(normalized);
+    return params.get('preview_pwa') === '1';
+  } catch {
+    return /(?:^|[?&])preview_pwa=1(?:&|$)/.test(search);
+  }
+}
+
+/**
+ * Pure standalone PWA environment detector (matches display-mode: standalone,
+ * iOS navigator.standalone, or explicit `?preview_pwa=1`).
+ */
+export function isStandalonePwaEnvironment(env: {
+  matchMediaStandalone?: boolean;
+  navigatorStandalone?: boolean;
+  search?: string;
+}): boolean {
+  return Boolean(
+    env.matchMediaStandalone || env.navigatorStandalone || hasPwaPreviewParam(env.search),
+  );
 }
 
 /**
@@ -191,6 +220,39 @@ export function initRedmiPadProfile(): () => void {
   let rafId: number | null = null;
   let listenersAttached = false;
 
+  // Standalone PWA detection (runs cleanly on all devices when installed or ?preview_pwa=1)
+  let standaloneMediaQuery: MediaQueryList | null = null;
+  try {
+    if (typeof window.matchMedia === 'function') {
+      standaloneMediaQuery = window.matchMedia('(display-mode: standalone)');
+    }
+  } catch {
+    standaloneMediaQuery = null;
+  }
+
+  const syncStandaloneClass = () => {
+    const mqMatches = Boolean(standaloneMediaQuery?.matches);
+    const nav = window.navigator as Navigator & { standalone?: boolean };
+    const isStandalone = isStandalonePwaEnvironment({
+      matchMediaStandalone: mqMatches,
+      navigatorStandalone: Boolean(nav?.standalone),
+      search: window.location?.search ?? '',
+    });
+    root.classList.toggle(PWA_STANDALONE_CLASS, isStandalone);
+  };
+
+  syncStandaloneClass();
+  const handleStandaloneChange = () => {
+    syncStandaloneClass();
+  };
+  try {
+    if (standaloneMediaQuery && typeof standaloneMediaQuery.addEventListener === 'function') {
+      standaloneMediaQuery.addEventListener('change', handleStandaloneChange);
+    }
+  } catch {
+    // Ignore legacy WebView matchMedia listener issues
+  }
+
   const clearProfileClasses = () => {
     root.classList.remove(
       REDMI_PAD_CLASS,
@@ -286,6 +348,13 @@ export function initRedmiPadProfile(): () => void {
 
   const cleanup = () => {
     detachListeners();
+    try {
+      if (standaloneMediaQuery && typeof standaloneMediaQuery.removeEventListener === 'function') {
+        standaloneMediaQuery.removeEventListener('change', handleStandaloneChange);
+      }
+    } catch {
+      // Ignore cleanup errors
+    }
     activeCleanup = null;
   };
   activeCleanup = cleanup;

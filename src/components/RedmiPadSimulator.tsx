@@ -33,9 +33,13 @@ export default function RedmiPadSimulator() {
   );
 
   const iframeSrc = useMemo(() => {
-    if (typeof window === 'undefined') return '/?preview_pad=1';
-    return buildSimulatorIframeSrc(window.location.search);
-  }, []);
+    if (typeof window === 'undefined') {
+      return activePreset.previewPwa ? '/?preview_pad=1&preview_pwa=1' : '/?preview_pad=1';
+    }
+    return buildSimulatorIframeSrc(window.location.search, {
+      previewPwa: Boolean(activePreset.previewPwa),
+    });
+  }, [activePreset.previewPwa]);
 
   useEffect(() => {
     let rafId: number | null = null;
@@ -83,17 +87,17 @@ export default function RedmiPadSimulator() {
       data-testid="pad-simulator-shell"
       className="flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#0D0A10] text-white select-none"
     >
-      {/* Slim dark studio preset switcher */}
+      {/* Slim dark studio preset switcher (scrolls cleanly horizontally on narrow phones) */}
       <header
         ref={topBarRef}
         data-testid="pad-simulator-topbar"
-        className="flex shrink-0 items-center justify-center gap-1.5 border-b border-white/10 bg-[#17111C]/95 px-2 py-2"
+        className="flex shrink-0 items-center justify-center border-b border-white/10 bg-[#17111C]/95 px-2 py-2"
         style={{ paddingTop: 'max(8px, env(safe-area-inset-top, 0px))' }}
       >
         <div
           role="tablist"
           aria-label="Redmi Pad 2 Pro viewport presets"
-          className="flex max-w-full flex-nowrap items-center justify-center gap-1.5 overflow-x-auto"
+          className="no-scrollbar flex w-full max-w-full flex-nowrap items-center justify-start gap-1.5 overflow-x-auto px-1 sm:w-auto sm:justify-center"
         >
           {PAD_SIM_PRESETS.map((preset) => {
             const isSelected = preset.id === activePreset.id;
@@ -105,7 +109,7 @@ export default function RedmiPadSimulator() {
                 aria-selected={isSelected}
                 data-testid={`pad-sim-preset-${preset.id}`}
                 onClick={() => setActivePresetId(preset.id)}
-                className={`cursor-pointer rounded-full px-2.5 py-1.5 text-[11px] leading-none font-semibold tracking-tight whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F39CB8] sm:px-3.5 sm:text-xs ${
+                className={`shrink-0 cursor-pointer rounded-full px-2.5 py-1.5 text-[11px] leading-none font-semibold tracking-tight whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#F39CB8] sm:px-3.5 sm:text-xs ${
                   isSelected
                     ? 'bg-[#D94B7D] text-white shadow-[0_2px_10px_rgba(217,75,125,0.45)]'
                     : 'bg-white/10 text-white/80 hover:bg-white/16 hover:text-white'

@@ -100,6 +100,154 @@ export default defineConfig(() => {
           }
         },
       },
+      // Generates `/precache-manifest.json` containing every hashed JS/CSS bundle, photo,
+      // Friend PFP, audio track, Intro Video, icon, and Google Font URL so the offline-first
+      // Service Worker can silently precache the entire birthday experience on first visit.
+      {
+        name: 'generate-offline-precache-manifest',
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            const urlPath = (req.url || '').split('?')[0];
+            if (urlPath !== '/precache-manifest.json') {
+              return next();
+            }
+            const publicDir = path.resolve(__dirname, 'public');
+            const imageExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg']);
+            const imageAssets: string[] = [];
+            if (fs.existsSync(publicDir)) {
+              for (const entry of fs.readdirSync(publicDir)) {
+                const ext = path.extname(entry).toLowerCase();
+                if (imageExts.has(ext)) {
+                  imageAssets.push(`/${encodeURIComponent(entry)}`);
+                }
+              }
+            }
+            const payload = {
+              version: 'morgan-offline-dev',
+              generatedAtMs: Date.now(),
+              shellAssets: [
+                '/',
+                '/manifest.webmanifest?v=4',
+                '/morgan-icon-192.png?v=4',
+                '/morgan-icon-512.png?v=4',
+                '/apple-touch-icon.png?v=4',
+              ],
+              fontStylesheets: [
+                'https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500;1,9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap',
+              ],
+              imageAssets,
+              sfxAssets: [
+                'https://cdn.jsdelivr.net/gh/IonDen/ion.sound@master/sounds/button_tiny.mp3',
+                'https://cdn.jsdelivr.net/gh/joshwcomeau/use-sound@main/stories/sounds/pop-down.mp3',
+                'https://cdn.jsdelivr.net/gh/joshwcomeau/use-sound@main/stories/sounds/pop-up-on.mp3',
+                'https://cdn.jsdelivr.net/gh/IonDen/ion.sound@master/sounds/bell_ring.mp3',
+                'https://cdn.jsdelivr.net/gh/IonDen/ion.sound@master/sounds/glass.mp3',
+                'https://cdn.jsdelivr.net/gh/joshwcomeau/use-sound@main/stories/sounds/pop-up-off.mp3',
+                'https://cdn.jsdelivr.net/gh/IonDen/ion.sound@master/sounds/water_droplet_3.mp3',
+                'https://cdn.jsdelivr.net/gh/IonDen/ion.sound@master/sounds/water_droplet_2.mp3',
+                'https://cdn.jsdelivr.net/gh/IonDen/ion.sound@master/sounds/cd_tray.mp3',
+                'https://cdn.jsdelivr.net/gh/IonDen/ion.sound@master/sounds/snap.mp3',
+              ],
+              mediaAssets: [
+                '/origin-kiss-track.mp3',
+                '/Milky%20-%20Just%20The%20Way%20You%20Are%20(Official%20Audio).mp3',
+                'https://res.cloudinary.com/yloczgpk/video/upload/Sabrina_Carpenter_Kissing_Screen_Wallpaper_4K_HD.mp4',
+              ],
+            };
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
+            res.statusCode = 200;
+            res.end(JSON.stringify(payload, null, 2));
+          });
+        },
+        closeBundle(error?: Error): void {
+          if (error) return;
+          const distDir = path.resolve(__dirname, 'dist');
+          if (!fs.existsSync(distDir)) return;
+
+          const shellAssets = new Set<string>([
+            '/',
+            '/index.html',
+            '/manifest.webmanifest?v=4',
+            '/morgan-icon-192.png?v=4',
+            '/morgan-icon-512.png?v=4',
+            '/morgan-icon-maskable-512.png?v=4',
+            '/apple-touch-icon.png?v=4',
+          ]);
+          const imageAssets = new Set<string>();
+          const imageExts = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.ico']);
+
+          const walk = (dir: string, relPrefix: string) => {
+            for (const entry of fs.readdirSync(dir, {withFileTypes: true})) {
+              const fullPath = path.join(dir, entry.name);
+              const relPath = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+              if (entry.isDirectory()) {
+                walk(fullPath, relPath);
+                continue;
+              }
+              const ext = path.extname(entry.name).toLowerCase();
+              const encodedUrl = `/${relPath
+                .split('/')
+                .map((seg) => encodeURIComponent(seg))
+                .join('/')}`;
+
+              if (relPath.startsWith('assets/') && (ext === '.js' || ext === '.css')) {
+                // Skip owner-only dashboard & pad simulator chunks from visitor precache
+                const lowerName = entry.name.toLowerCase();
+                if (!lowerName.includes('owneranalytics') && !lowerName.includes('redmipadsimulator')) {
+                  shellAssets.add(encodedUrl);
+                }
+              } else if (imageExts.has(ext) && !relPath.startsWith('assets/')) {
+                imageAssets.add(encodedUrl);
+              }
+            }
+          };
+
+          walk(distDir, '');
+
+          // Build a deterministic content version from hashed asset names so deploys invalidate cleanly
+          const assetFingerprint = Array.from(shellAssets)
+            .sort()
+            .join('|')
+            .split('')
+            .reduce((acc, ch) => ((acc << 5) - acc + ch.charCodeAt(0)) | 0, 0)
+            .toString(36)
+            .replace('-', 'm');
+
+          const manifest = {
+            version: `morgan-offline-${assetFingerprint}`,
+            generatedAtMs: Date.now(),
+            shellAssets: Array.from(shellAssets),
+            fontStylesheets: [
+              'https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500;1,9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap',
+            ],
+            imageAssets: Array.from(imageAssets),
+            sfxAssets: [
+              'https://cdn.jsdelivr.net/gh/IonDen/ion.sound@master/sounds/button_tiny.mp3',
+              'https://cdn.jsdelivr.net/gh/joshwcomeau/use-sound@main/stories/sounds/pop-down.mp3',
+              'https://cdn.jsdelivr.net/gh/joshwcomeau/use-sound@main/stories/sounds/pop-up-on.mp3',
+              'https://cdn.jsdelivr.net/gh/IonDen/ion.sound@master/sounds/bell_ring.mp3',
+              'https://cdn.jsdelivr.net/gh/IonDen/ion.sound@master/sounds/glass.mp3',
+              'https://cdn.jsdelivr.net/gh/joshwcomeau/use-sound@main/stories/sounds/pop-up-off.mp3',
+              'https://cdn.jsdelivr.net/gh/IonDen/ion.sound@master/sounds/water_droplet_3.mp3',
+              'https://cdn.jsdelivr.net/gh/IonDen/ion.sound@master/sounds/water_droplet_2.mp3',
+              'https://cdn.jsdelivr.net/gh/IonDen/ion.sound@master/sounds/cd_tray.mp3',
+              'https://cdn.jsdelivr.net/gh/IonDen/ion.sound@master/sounds/snap.mp3',
+            ],
+            mediaAssets: [
+              '/origin-kiss-track.mp3',
+              '/Milky%20-%20Just%20The%20Way%20You%20Are%20(Official%20Audio).mp3',
+              'https://res.cloudinary.com/yloczgpk/video/upload/Sabrina_Carpenter_Kissing_Screen_Wallpaper_4K_HD.mp4',
+            ],
+          };
+
+          fs.writeFileSync(
+            path.resolve(distDir, 'precache-manifest.json'),
+            JSON.stringify(manifest, null, 2),
+            'utf-8',
+          );
+        },
+      },
     ],
     resolve: {
       alias: {

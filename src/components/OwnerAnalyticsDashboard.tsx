@@ -27,6 +27,7 @@ import {
   ChevronUp,
   Cpu,
   Delete,
+  Download,
   Eye,
   EyeOff,
   Globe,
@@ -35,7 +36,9 @@ import {
   Mail,
   MapPin,
   MessageSquareHeart,
+  Mic,
   Monitor,
+  Play,
   Radio,
   RotateCcw,
   ShieldCheck,
@@ -104,6 +107,18 @@ import {
   type LiveBroadcastMood,
   type LiveBroadcastRecord,
 } from '../utils/liveBroadcastService';
+import {
+  VOICE_NOTES_COLLECTION,
+  buildVoiceNoteDownloadFilename,
+  deleteOwnerVoiceNote,
+  formatAudioFileSize,
+  formatVoiceDuration,
+  formatVoiceNoteISTTimestamp,
+  loadOwnerVoiceNoteAudioBlob,
+  subscribeToOwnerVoiceNotes,
+  wipeAllOwnerVoiceNotes,
+  type VoiceNoteMetaRecord,
+} from '../utils/voiceNoteService';
 
 interface OwnerAnalyticsDashboardProps {
   onClose: () => void;
@@ -485,13 +500,24 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
   const [confirmDeleteCapsuleId, setConfirmDeleteCapsuleId] = useState<string | null>(null);
   const [deletingCapsuleId, setDeletingCapsuleId] = useState<string | null>(null);
   const [confirmCleanAction, setConfirmCleanAction] = useState<
-    'tapli' | 'reviews' | 'visits' | 'capsules' | null
+    'tapli' | 'reviews' | 'visits' | 'capsules' | 'voice_notes' | null
   >(null);
   const [runningCleanAction, setRunningCleanAction] = useState<
-    'tapli' | 'reviews' | 'visits' | 'capsules' | null
+    'tapli' | 'reviews' | 'visits' | 'capsules' | 'voice_notes' | null
   >(null);
+  const [allowVoiceNotesCleanReset, setAllowVoiceNotesCleanReset] = useState(false);
   const [cleanSlateToast, setCleanSlateToast] = useState<string | null>(null);
   const cleanToastTimerRef = useRef<number | null>(null);
+
+  // Voice Notes From Morgan studio state (verified owner only)
+  const [voiceNotes, setVoiceNotes] = useState<VoiceNoteMetaRecord[]>([]);
+  const [loadingVoiceNotes, setLoadingVoiceNotes] = useState(false);
+  const [voiceNotesError, setVoiceNotesError] = useState<string | null>(null);
+  const [loadedVoiceAudioUrls, setLoadedVoiceAudioUrls] = useState<Record<string, string>>({});
+  const [loadingVoiceAudioId, setLoadingVoiceAudioId] = useState<string | null>(null);
+  const [confirmDeleteVoiceId, setConfirmDeleteVoiceId] = useState<string | null>(null);
+  const [deletingVoiceId, setDeletingVoiceId] = useState<string | null>(null);
+  const loadedVoiceUrlsRef = useRef<Record<string, string>>({});
 
   // Remote Modino Live Broadcast Studio state (verified owner only)
   const [broadcastMessage, setBroadcastMessage] = useState('');
@@ -590,6 +616,14 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
       if (broadcastToastTimerRef.current !== null) {
         window.clearTimeout(broadcastToastTimerRef.current);
       }
+      Object.values(loadedVoiceUrlsRef.current).forEach((url) => {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          // ignore
+        }
+      });
+      loadedVoiceUrlsRef.current = {};
     };
   }, [onClose]);
 
@@ -978,6 +1012,84 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
     };
   }, [pinUnlocked, isVerifiedOwner]);
 
+  // Subscribe to Firestore developer_voice_notes ONLY after PIN 9876 AND verified owner auth
+  useEffect(() => {
+    if (!pinUnlocked || !isVerifiedOwner || !db) return;
+
+    setLoadingVoiceNotes(true);
+    setVoiceNotesError(null);
+
+    const unsub = subscribeToOwnerVoiceNotes(
+      (rows) => {
+        setVoiceNotes(rows);
+        setLoadingVoiceNotes(false);
+        setVoiceNotesError(null);
+      },
+      (error) => {
+        const info = buildFirestoreErrorInfo(error, OperationType.LIST, VOICE_NOTES_COLLECTION);
+        setVoiceNotesError(info.error);
+        setLoadingVoiceNotes(false);
+      },
+    );
+
+    return () => {
+      unsub();
+    };
+  }, [pinUnlocked, isVerifiedOwner]);
+
+  const handleLoadAndPlayVoiceNote = useCallback(
+    async (note: VoiceNoteMetaRecord) => {
+      if (loadingVoiceAudioId === note.noteId) return;
+      if (loadedVoiceUrlsRef.current[note.noteId]) return;
+      setLoadingVoiceAudioId(note.noteId);
+      setVoiceNotesError(null);
+      try {
+        const blob = await loadOwnerVoiceNoteAudioBlob(note);
+        const objectUrl = URL.createObjectURL(blob);
+        loadedVoiceUrlsRef.current[note.noteId] = objectUrl;
+        setLoadedVoiceAudioUrls((prev) => ({ ...prev, [note.noteId]: objectUrl }));
+      } catch (error) {
+        const summary = parseFirestoreErrorSummary(error);
+        setVoiceNotesError(summary.detail || summary.label || 'Could not load voice note audio.');
+      } finally {
+        setLoadingVoiceAudioId(null);
+      }
+    },
+    [loadingVoiceAudioId],
+  );
+
+  const handleDeleteVoiceNote = useCallback(
+    async (noteId: string) => {
+      if (!db || deletingVoiceId) return;
+      setDeletingVoiceId(noteId);
+      setVoiceNotesError(null);
+      try {
+        await deleteOwnerVoiceNote(noteId);
+        const existingUrl = loadedVoiceUrlsRef.current[noteId];
+        if (existingUrl) {
+          URL.revokeObjectURL(existingUrl);
+          delete loadedVoiceUrlsRef.current[noteId];
+          setLoadedVoiceAudioUrls((prev) => {
+            const next = { ...prev };
+            delete next[noteId];
+            return next;
+          });
+        }
+        setConfirmDeleteVoiceId((curr) => (curr === noteId ? null : curr));
+      } catch (error) {
+        const info = buildFirestoreErrorInfo(
+          error,
+          OperationType.DELETE,
+          `${VOICE_NOTES_COLLECTION}/${noteId}`,
+        );
+        setVoiceNotesError(info.error);
+      } finally {
+        setDeletingVoiceId(null);
+      }
+    },
+    [deletingVoiceId],
+  );
+
   const reviewSummary = useMemo(() => computeDeveloperReviewSummary(reviews), [reviews]);
 
   const submitPin = useCallback((fourDigits: string) => {
@@ -1149,7 +1261,7 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
   );
 
   const handleRunCleanSlateAction = useCallback(
-    async (action: 'tapli' | 'reviews' | 'visits' | 'capsules') => {
+    async (action: 'tapli' | 'reviews' | 'visits' | 'capsules' | 'voice_notes') => {
       if (!db || runningCleanAction) return;
       setRunningCleanAction(action);
       try {
@@ -1184,6 +1296,19 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
           showCleanToast(
             `Deleted ${docs.length} test ${docs.length === 1 ? 'capsule' : 'capsules'}`,
           );
+        } else if (action === 'voice_notes') {
+          const count = await wipeAllOwnerVoiceNotes();
+          Object.values(loadedVoiceUrlsRef.current).forEach((url) => {
+            try {
+              URL.revokeObjectURL(url);
+            } catch {
+              // ignore
+            }
+          });
+          loadedVoiceUrlsRef.current = {};
+          setLoadedVoiceAudioUrls({});
+          setAllowVoiceNotesCleanReset(false);
+          showCleanToast(`Deleted ${count} test voice ${count === 1 ? 'note' : 'notes'}`);
         } else if (action === 'visits') {
           const visitsSnap = await getDocs(collection(db, 'site_visits'));
           for (const visitDoc of visitsSnap.docs) {
@@ -1214,7 +1339,9 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
               ? DEVELOPER_REVIEW_COLLECTION
               : action === 'capsules'
                 ? TIME_CAPSULE_COLLECTION
-                : 'site_visits';
+                : action === 'voice_notes'
+                  ? VOICE_NOTES_COLLECTION
+                  : 'site_visits';
         const info = buildFirestoreErrorInfo(
           error,
           action === 'tapli' ? OperationType.WRITE : OperationType.DELETE,
@@ -2029,6 +2156,211 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
                   );
                 })}
               </div>
+
+              {/* Opt-in Unchecked-by-Default Voice Notes Wipe Guard */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-white/10 bg-black/25 px-3 py-2.5">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[#E6D9EA]">
+                  <input
+                    type="checkbox"
+                    data-testid="clean-slate-voice-checkbox"
+                    checked={allowVoiceNotesCleanReset}
+                    onChange={(e) => {
+                      setAllowVoiceNotesCleanReset(e.target.checked);
+                      if (!e.target.checked && confirmCleanAction === 'voice_notes') {
+                        setConfirmCleanAction(null);
+                      }
+                    }}
+                    className="h-4 w-4 accent-[#D94B7D]"
+                  />
+                  <span>Also wipe Voice Notes ({voiceNotes.length})</span>
+                </label>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {confirmCleanAction === 'voice_notes' ? (
+                    <>
+                      <button
+                        type="button"
+                        data-testid="clean-slate-confirm-voice_notes"
+                        disabled={Boolean(runningCleanAction) || !allowVoiceNotesCleanReset}
+                        onClick={() => void handleRunCleanSlateAction('voice_notes')}
+                        className="cursor-pointer rounded-full border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30 disabled:opacity-50"
+                      >
+                        {runningCleanAction === 'voice_notes' ? 'Deleting...' : 'Confirm Wipe?'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(runningCleanAction)}
+                        onClick={() => setConfirmCleanAction(null)}
+                        className="cursor-pointer rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#C7B8CC] hover:bg-white/10"
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      data-testid="clean-slate-trigger-voice_notes"
+                      disabled={Boolean(runningCleanAction) || !allowVoiceNotesCleanReset}
+                      onClick={() => setConfirmCleanAction('voice_notes')}
+                      className="cursor-pointer rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-[#E6D9EA] transition-colors hover:border-rose-400/45 hover:bg-rose-500/15 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-35"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* Voice Notes From Morgan Panel (live stream from /developer_voice_notes) */}
+            <section
+              data-testid="dashboard-voice-notes-panel"
+              className="space-y-3.5 rounded-2xl border border-[#C69BE8]/30 bg-[#17111B] p-4 sm:p-5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full border border-[#C69BE8]/40 bg-[#C69BE8]/15 text-[#E5C6FF]">
+                    <Mic className="h-4 w-4" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h2 className="font-display text-base font-semibold text-[#FAF3EA]">
+                      Voice Notes From Morgan 🎙️
+                    </h2>
+                    <p className="text-[11px] text-[#A998B0]">
+                      Unlimited voice notes chunked cleanly in Firestore · stitch and listen anytime
+                    </p>
+                  </div>
+                </div>
+                <span className="rounded-full border border-[#C69BE8]/35 bg-[#C69BE8]/12 px-2.5 py-0.5 text-[11px] font-semibold text-[#EAD4FF]">
+                  {voiceNotes.length} {voiceNotes.length === 1 ? 'Voice Note' : 'Voice Notes'}
+                </span>
+              </div>
+
+              {voiceNotesError && (
+                <div className="rounded-xl border border-rose-400/35 bg-rose-500/12 px-3.5 py-2.5 text-xs text-rose-200">
+                  Voice notes error: {voiceNotesError}
+                </div>
+              )}
+
+              {loadingVoiceNotes ? (
+                <p className="py-5 text-center text-xs text-[#C7B8CC]">
+                  Loading voice notes from Morgan...
+                </p>
+              ) : voiceNotes.length === 0 ? (
+                <div className="rounded-xl border border-white/10 bg-black/20 px-4 py-6 text-center">
+                  <p className="text-sm font-semibold text-[#FAF3EA]">No voice notes received yet</p>
+                  <p className="mt-1 text-xs text-[#A998B0]">
+                    Recorded or uploaded voice messages will stream here in real time.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {voiceNotes.map((note) => {
+                    const loadedUrl = loadedVoiceAudioUrls[note.noteId] ?? null;
+                    const isLoadingAudio = loadingVoiceAudioId === note.noteId;
+                    const isConfirming = confirmDeleteVoiceId === note.noteId;
+                    const isDeleting = deletingVoiceId === note.noteId;
+                    const downloadName = buildVoiceNoteDownloadFilename(
+                      note.title,
+                      note.noteId,
+                      note.mimeType,
+                    );
+                    return (
+                      <article
+                        key={note.noteId}
+                        data-testid={`dashboard-voice-card-${note.noteId}`}
+                        className="rounded-xl border border-white/10 bg-black/25 p-3.5"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-semibold text-sm text-[#FAF3EA]">
+                                {note.title || 'Untitled Voice Note'}
+                              </span>
+                              <span className="rounded-full border border-[#C69BE8]/35 bg-[#C69BE8]/14 px-2 py-0.5 font-mono text-[10.5px] font-semibold text-[#EAD4FF]">
+                                {formatVoiceDuration(note.durationSec)}
+                              </span>
+                              <span className="rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10.5px] font-medium text-[#C8B9CF]">
+                                {formatAudioFileSize(note.sizeBytes)}
+                              </span>
+                              <span className="rounded-full border border-[#E6C690]/25 bg-[#E6C690]/10 px-2 py-0.5 text-[10.5px] font-medium text-[#F0D5A0]">
+                                {note.deviceType}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-[11px] text-[#A998B0]">
+                              {formatVoiceNoteISTTimestamp(note.createdAtMs)} · {note.chunkCount}{' '}
+                              {note.chunkCount === 1 ? 'chunk' : 'chunks'}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {!loadedUrl && (
+                              <button
+                                type="button"
+                                data-testid={`dashboard-voice-load-${note.noteId}`}
+                                disabled={isLoadingAudio}
+                                onClick={() => void handleLoadAndPlayVoiceNote(note)}
+                                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-[#D94B7D]/45 bg-[#D94B7D]/20 px-3 py-1 text-[11px] font-bold text-[#FFD5E6] transition-colors hover:bg-[#D94B7D]/30 disabled:opacity-50"
+                              >
+                                <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                                <span>{isLoadingAudio ? 'Stitching...' : 'Load & Play ▶'}</span>
+                              </button>
+                            )}
+
+                            {isConfirming ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={() => void handleDeleteVoiceNote(note.noteId)}
+                                  className="cursor-pointer rounded-full border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30 disabled:opacity-50"
+                                >
+                                  {isDeleting ? 'Deleting...' : 'Confirm Delete'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isDeleting}
+                                  onClick={() => setConfirmDeleteVoiceId(null)}
+                                  className="cursor-pointer rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#C7B8CC] hover:bg-white/10"
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteVoiceId(note.noteId)}
+                                className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#C7B8CC] hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200"
+                              >
+                                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                                <span>Delete</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {loadedUrl && (
+                          <div className="mt-3 flex flex-col gap-2.5 rounded-xl border border-[#C69BE8]/25 bg-[#120C16] p-3 sm:flex-row sm:items-center">
+                            <audio
+                              controls
+                              autoPlay
+                              src={loadedUrl}
+                              className="h-10 w-full flex-1"
+                            />
+                            <a
+                              href={loadedUrl}
+                              download={downloadName}
+                              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#E6C690]/40 bg-[#E6C690]/14 px-3.5 py-1.5 text-[11.5px] font-semibold text-[#F6DFB0] transition-colors hover:bg-[#E6C690]/25"
+                            >
+                              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Download Audio ⬇</span>
+                            </a>
+                          </div>
+                        )}
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
             </section>
 
             {/* Ratings & Notes Panel (live stream from /developer_reviews) */}

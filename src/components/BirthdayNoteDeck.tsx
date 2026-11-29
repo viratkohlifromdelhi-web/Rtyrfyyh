@@ -263,7 +263,11 @@ export function BirthdayNoteDeck({
         >
           <span
             aria-hidden="true"
-            className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-[#3A1233] shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            style={{
+              background: 'linear-gradient(135deg, #EB6392 0%, #CE3B6E 100%)',
+              boxShadow: '0 4px 12px rgba(206, 59, 110, 0.24)',
+            }}
+            className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
               isBirthdayTruce ? 'translate-x-full' : 'translate-x-0'
             }`}
           />

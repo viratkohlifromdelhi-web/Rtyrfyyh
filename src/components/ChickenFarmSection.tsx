@@ -284,9 +284,9 @@ export function ChickenFarmSection({ isSiteRevealed = true }: ChickenFarmSection
           margin: '28px auto 16px',
           padding: 'var(--card-pad-y) var(--card-pad-x)',
           borderRadius: 'var(--card-radius)',
-          background: 'linear-gradient(180deg, #FFFDF8 0%, #FFF5F8 100%)',
-          border: '1px solid rgba(217, 75, 125, 0.18)',
-          boxShadow: '0 12px 30px -14px rgba(176, 62, 106, 0.14)',
+          background: 'linear-gradient(160deg, #FCFDF3 0%, #F2F7DC 100%)',
+          border: '1px solid #D6E3B0',
+          boxShadow: '0 12px 30px -14px rgba(118, 146, 68, 0.14)',
         }}
       >
         {/* Clean Compact Editorial Header */}

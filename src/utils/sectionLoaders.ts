@@ -48,6 +48,8 @@ export const loadTimeCapsuleSection = () => import('../components/TimeCapsuleSec
 
 export const loadDeveloperReviewSection = () => import('../components/DeveloperReviewSection');
 
+export const loadDeveloperVoiceNoteSection = () => import('../components/DeveloperVoiceNoteSection');
+
 export const loadClosingSignOffFooter = () => import('../components/ClosingSignOffFooter');
 
 export const loadModinoPet = () => import('../components/ModinoPet');
@@ -100,6 +102,7 @@ export const TIER2_MAIN_LOADERS: ReadonlyArray<() => Promise<unknown>> = [
   loadChickenFarmSection,
   loadTimeCapsuleSection,
   loadDeveloperReviewSection,
+  loadDeveloperVoiceNoteSection,
   loadClosingSignOffFooter,
 ];
 
@@ -139,6 +142,7 @@ export const WAVE3_MAIN_PAGE_LOADERS: ReadonlyArray<() => Promise<unknown>> = [
   loadChickenFarmSection,
   loadTimeCapsuleSection,
   loadDeveloperReviewSection,
+  loadDeveloperVoiceNoteSection,
   loadClosingSignOffFooter,
 ];
 

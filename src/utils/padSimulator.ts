@@ -3,7 +3,12 @@
  * Zero side effects; never alters normal app visits.
  */
 
-export type PadSimPresetId = 'chrome-portrait' | 'chrome-landscape' | 'ig-landscape';
+export type PadSimPresetId =
+  | 'chrome-portrait'
+  | 'chrome-landscape'
+  | 'ig-landscape'
+  | 'pwa-portrait'
+  | 'pwa-landscape';
 
 export interface PadSimPreset {
   id: PadSimPresetId;
@@ -11,6 +16,7 @@ export interface PadSimPreset {
   description: string;
   width: number;
   height: number;
+  previewPwa?: boolean;
 }
 
 export const PAD_SIM_PRESETS: readonly PadSimPreset[] = [
@@ -20,6 +26,7 @@ export const PAD_SIM_PRESETS: readonly PadSimPreset[] = [
     description: 'Chrome Portrait',
     width: 800,
     height: 1138,
+    previewPwa: false,
   },
   {
     id: 'chrome-landscape',
@@ -27,6 +34,7 @@ export const PAD_SIM_PRESETS: readonly PadSimPreset[] = [
     description: 'Chrome Landscape',
     width: 1280,
     height: 658,
+    previewPwa: false,
   },
   {
     id: 'ig-landscape',
@@ -34,6 +42,23 @@ export const PAD_SIM_PRESETS: readonly PadSimPreset[] = [
     description: 'Instagram Landscape',
     width: 1280,
     height: 706,
+    previewPwa: false,
+  },
+  {
+    id: 'pwa-portrait',
+    label: 'PWA 800×1245',
+    description: 'Standalone PWA Portrait',
+    width: 800,
+    height: 1245,
+    previewPwa: true,
+  },
+  {
+    id: 'pwa-landscape',
+    label: 'PWA 1280×765',
+    description: 'Standalone PWA Landscape',
+    width: 1280,
+    height: 765,
+    previewPwa: true,
   },
 ] as const;
 
@@ -53,18 +78,27 @@ export function isPadSimulatorActive(search: string, isTopWindow: boolean): bool
 }
 
 /**
- * Builds the inner iframe URL (`/?preview_pad=1`, preserving any extra QA params
- * like `autostart=1` while stripping `pad_sim` so recursion is impossible).
+ * Builds the inner iframe URL (`/?preview_pad=1`, plus `&preview_pwa=1` for
+ * standalone PWA presets, preserving any extra QA params like `autostart=1`
+ * while stripping `pad_sim` so recursion is impossible).
  */
-export function buildSimulatorIframeSrc(search: string): string {
+export function buildSimulatorIframeSrc(
+  search: string,
+  options?: { previewPwa?: boolean },
+): string {
   try {
     const normalized = search.startsWith('?') ? search.slice(1) : search;
     const params = new URLSearchParams(normalized);
     params.delete('pad_sim');
     params.set('preview_pad', '1');
+    if (options?.previewPwa) {
+      params.set('preview_pwa', '1');
+    } else {
+      params.delete('preview_pwa');
+    }
     return `/?${params.toString()}`;
   } catch {
-    return '/?preview_pad=1';
+    return options?.previewPwa ? '/?preview_pad=1&preview_pwa=1' : '/?preview_pad=1';
   }
 }
 
