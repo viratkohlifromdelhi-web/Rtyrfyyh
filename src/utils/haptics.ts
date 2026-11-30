@@ -85,6 +85,11 @@ export const HAPTIC_PATTERNS = {
   tapliLight: 28,
   tapliPunchy: [24, 30, 32] as const,
   tapliMilestone: [30, 45, 35, 45, 55] as const,
+
+  // Modino Interactive Companion tactile patterns (tuned for Android motors)
+  modinoDragStart: [18, 22, 28] as const,
+  modinoSnapBack: [28, 38, 20, 26, 18] as const,
+  modinoTickleComplete: [24, 34, 24, 34, 46] as const,
 } as const;
 
 export type HapticPresetName = keyof typeof HAPTIC_PATTERNS;
@@ -305,6 +310,11 @@ export function createHapticsEngine(options?: {
         stageId >= 3 ? HAPTIC_PATTERNS.tapliPunchy : HAPTIC_PATTERNS.tapliLight,
       ),
     tapliMilestone: () => vibrateSafe(HAPTIC_PATTERNS.tapliMilestone),
+
+    // Modino Interactive Companion
+    modinoDragStart: () => vibrateSafe(HAPTIC_PATTERNS.modinoDragStart),
+    modinoSnapBack: () => vibrateSafe(HAPTIC_PATTERNS.modinoSnapBack),
+    modinoTickleComplete: () => vibrateSafe(HAPTIC_PATTERNS.modinoTickleComplete),
   };
 }
 

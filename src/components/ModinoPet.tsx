@@ -1116,11 +1116,7 @@ export function ModinoPet({
     lastTapAtMsRef.current = isDoubleTap ? null : nowMs;
 
     try {
-      if (isDoubleTap) {
-        haptics.success();
-      } else {
-        haptics.tap();
-      }
+      haptics.tap();
     } catch {
       // silent
     }
@@ -1151,6 +1147,13 @@ export function ModinoPet({
           poseResetTimerRef.current = null;
           if (!isDraggingRef.current) {
             setPoseOverride('none');
+            if (spec.action === 'tickle' && isActiveRef.current && !isTuckedRef.current) {
+              try {
+                haptics.modinoTickleComplete();
+              } catch {
+                // silent
+              }
+            }
           }
         }, spec.poseDurationMs);
       }
@@ -1294,7 +1297,7 @@ export function ModinoPet({
         applyMood('surprised');
 
         try {
-          haptics.tap();
+          haptics.modinoDragStart();
         } catch {
           // silent
         }
@@ -1352,6 +1355,12 @@ export function ModinoPet({
         setDragOffset({ x: 0, y: 0 });
         setDragTiltDeg(0);
 
+        try {
+          haptics.modinoSnapBack();
+        } catch {
+          // silent
+        }
+
         const snapDuration = prefersReducedMotion() ? 60 : MODINO_SNAPBACK_DURATION_MS;
         clearTimer(snapBackTimerRef);
         snapBackTimerRef.current = window.setTimeout(() => {
@@ -1364,12 +1373,6 @@ export function ModinoPet({
           setBlushLevel('blush');
           applyMood('shy_blush');
           spawnActionParticles('land');
-
-          try {
-            haptics.light();
-          } catch {
-            // silent
-          }
           playUiSfx('jump');
 
           if (!isLiveBroadcastActiveRef.current) {

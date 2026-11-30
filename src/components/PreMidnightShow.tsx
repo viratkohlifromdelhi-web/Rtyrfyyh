@@ -575,7 +575,7 @@ export function PreMidnightShow({
       playUiSfx(spec.sfx);
 
       try {
-        if (isDouble) haptics.celebrate();
+        if (isDouble) haptics.tap();
         else haptics.medium();
       } catch {
         // silent
@@ -583,9 +583,17 @@ export function PreMidnightShow({
 
       if (poseResetTimerRef.current) window.clearTimeout(poseResetTimerRef.current);
       poseResetTimerRef.current = window.setTimeout(() => {
+        poseResetTimerRef.current = null;
         setModinoPose('none');
         setModinoMood('happy_smile');
         setModinoBlush('normal');
+        if (spec.action === 'tickle' && !farewellTriggeredRef.current) {
+          try {
+            haptics.modinoTickleComplete();
+          } catch {
+            // silent
+          }
+        }
       }, spec.poseDurationMs);
     },
     [showState.modinoSubStage, spawnModinoParticles],
@@ -639,6 +647,10 @@ export function PreMidnightShow({
 
     if (!session.moved && isDragThresholdExceeded(dx, dy)) {
       session.moved = true;
+      if (poseResetTimerRef.current) {
+        window.clearTimeout(poseResetTimerRef.current);
+        poseResetTimerRef.current = null;
+      }
       setIsDraggingModino(true);
       setModinoPose('dragged');
       setModinoMood('shy_blush');
@@ -647,7 +659,7 @@ export function PreMidnightShow({
         MODINO_DEBUT_COPY.dragLines[tapStepRef.current % MODINO_DEBUT_COPY.dragLines.length];
       setModinoBubble(dragLine);
       try {
-        haptics.light();
+        haptics.modinoDragStart();
       } catch {
         // silent
       }
@@ -704,7 +716,7 @@ export function PreMidnightShow({
         spawnModinoParticles('land');
         playUiSfx('jump');
         try {
-          haptics.medium();
+          haptics.modinoSnapBack();
         } catch {
           // silent
         }

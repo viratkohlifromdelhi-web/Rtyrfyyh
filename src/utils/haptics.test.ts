@@ -205,3 +205,49 @@ test('upgraded Android haptic presets and interactive methods emit exact noticea
     0,
   ]);
 });
+
+test('Modino drag-start, drag-release snap-back, and tickle-mode completion emit distinct Android-reliable patterns', () => {
+  const calls: Array<number | number[]> = [];
+  const engine = createHapticsEngine({
+    getNav: () => ({
+      vibrate: (pattern) => {
+        calls.push(pattern);
+        return true;
+      },
+    }),
+  });
+
+  assert.equal(engine.modinoDragStart(), true);
+  assert.equal(engine.modinoSnapBack(), true);
+  assert.equal(engine.modinoTickleComplete(), true);
+  assert.equal(engine.trigger('modinoDragStart'), true);
+  assert.equal(engine.trigger('modinoSnapBack'), true);
+  assert.equal(engine.trigger('modinoTickleComplete'), true);
+
+  // Every vibrate-on duration (even indices) must be >= 18ms for reliable Android actuator spin-up
+  for (const preset of [
+    HAPTIC_PATTERNS.modinoDragStart,
+    HAPTIC_PATTERNS.modinoSnapBack,
+    HAPTIC_PATTERNS.modinoTickleComplete,
+  ]) {
+    for (let i = 0; i < preset.length; i += 2) {
+      assert.ok(preset[i] >= 18, `Expected vibration pulse >= 18ms, got ${preset[i]}`);
+    }
+  }
+
+  assert.deepEqual(calls, [
+    [...HAPTIC_PATTERNS.modinoDragStart],
+    [...HAPTIC_PATTERNS.modinoSnapBack],
+    [...HAPTIC_PATTERNS.modinoTickleComplete],
+    [...HAPTIC_PATTERNS.modinoDragStart],
+    [...HAPTIC_PATTERNS.modinoSnapBack],
+    [...HAPTIC_PATTERNS.modinoTickleComplete],
+  ]);
+
+  // Respects setEnabled(false) cleanly
+  engine.setEnabled(false);
+  assert.equal(engine.modinoDragStart(), false);
+  assert.equal(engine.modinoSnapBack(), false);
+  assert.equal(engine.modinoTickleComplete(), false);
+});
+
