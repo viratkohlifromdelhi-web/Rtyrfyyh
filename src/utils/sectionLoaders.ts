@@ -30,6 +30,8 @@ export const loadBaadMeRevealSection = () => import('../components/BaadMeRevealS
 
 export const loadScratchCouponsSection = () => import('../components/ScratchCouponsSection');
 
+export const loadPhotoJigsawSection = () => import('../components/PhotoJigsawSection');
+
 export const loadInfinityVaultSection = () => import('../components/InfinityVaultSection');
 
 export const loadSpinWheelSection = () => import('../components/SpinWheelSection');
@@ -93,6 +95,7 @@ export const TIER2_MAIN_LOADERS: ReadonlyArray<() => Promise<unknown>> = [
   loadCaseFileSection,
   loadBaadMeRevealSection,
   loadScratchCouponsSection,
+  loadPhotoJigsawSection,
   loadInfinityVaultSection,
   loadSpinWheelSection,
   loadSurpriseGiftSection,
@@ -137,6 +140,7 @@ export const WAVE3_MAIN_PAGE_LOADERS: ReadonlyArray<() => Promise<unknown>> = [
   loadRunawayAgreementSection,
   loadAdoptionCertificateSection,
   loadScratchCouponsSection,
+  loadPhotoJigsawSection,
   loadBirthdaySummaryCard,
   loadTapliArenaSection,
   loadChickenFarmSection,

@@ -51,6 +51,7 @@ import {
   loadMakeAWishCake,
   loadModinoPet,
   loadOwnerAnalyticsDashboard,
+  loadPhotoJigsawSection,
   loadRunawayAgreementSection,
   loadScratchCouponsSection,
   loadSpinWheelSection,
@@ -94,6 +95,9 @@ const BackstorySection = lazy(() =>
 );
 const StarterPackGrid = lazy(() =>
   loadStarterPackGrid().then((m) => ({ default: m.StarterPackGrid })),
+);
+const PhotoJigsawSection = lazy(() =>
+  loadPhotoJigsawSection().then((m) => ({ default: m.PhotoJigsawSection })),
 );
 const RunawayAgreementSection = lazy(() =>
   loadRunawayAgreementSection().then((m) => ({ default: m.RunawayAgreementSection })),
@@ -1049,6 +1053,11 @@ function BirthdayWebsiteShell() {
           {/* 11. Finger Scratch-Off Coupons Section ("Morgan's Birthday Scratch Cards") */}
           <Suspense fallback={<SectionPlaceholder id="scratch-coupons" minHeight={600} />}>
             <ScratchCouponsSection onCardRevealConfetti={handleBurstConfetti} />
+          </Suspense>
+
+          {/* 11B. Magnetic Soft-Snap Landscape Jigsaw Puzzle */}
+          <Suspense fallback={<SectionPlaceholder id="photo-jigsaw" minHeight={640} />}>
+            <PhotoJigsawSection onCompleteConfetti={handleCelebrationBurst} />
           </Suspense>
 
           {/* 12. The Infinity Gift Vault (6 Avengers Infinity Stones + ₹250 Reveal) */}
