@@ -926,9 +926,11 @@ export function PreMidnightShow({
       {showState.phase === 'preflight' && (
         <main
           data-testid="pre-midnight-phase-preflight"
-          className="relative z-10 flex h-full w-full items-center justify-center px-3 pb-4 pt-12 sm:px-5 sm:pt-14"
+          className={`relative z-10 flex h-full w-full items-center justify-center px-4 pt-14 sm:px-6 sm:pt-16 ${
+            isPreviewMode ? 'pb-16' : 'pb-6'
+          }`}
         >
-          <section className="pre-midnight-preflight-card relative flex flex-col justify-between rounded-[26px] border border-[#E6B85C]/75 bg-[#FFFDF9]/93 text-center shadow-[0_28px_72px_-28px_rgba(122,45,79,0.28)] backdrop-blur-md">
+          <section className="pre-midnight-preflight-card relative flex max-h-[calc(100dvh-116px)] w-full max-w-[720px] flex-col justify-between overflow-y-auto rounded-[26px] border border-[#E6B85C]/75 bg-[#FFFDF9]/93 px-6 py-7 text-center shadow-[0_28px_72px_-28px_rgba(122,45,79,0.28)] backdrop-blur-md min-[720px]:px-10 min-[720px]:py-10 [.redmi-pad-2-pro_&]:px-10 [.redmi-pad-2-pro_&]:py-10">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-[8px] rounded-[20px] border border-[#E6B85C]/30"
@@ -939,16 +941,16 @@ export function PreMidnightShow({
               <p className="pre-midnight-eyebrow font-bold uppercase tracking-[0.22em] text-[#B87D28]">
                 11:56 PM · PRE FLIGHT CHECK
               </p>
-              <h1 className="pre-midnight-preflight-title font-display mt-1 font-semibold tracking-tight text-[#3A1233]">
+              <h1 className="pre-midnight-preflight-title font-display mt-1.5 text-[24px] leading-tight font-semibold tracking-tight text-[#3A1233] min-[720px]:text-[32px]">
                 Midnight Pre Flight Check ✨
               </h1>
-              <p className="pre-midnight-preflight-sub mx-auto mt-1 max-w-[52ch] text-[#6B3A56]">
+              <p className="pre-midnight-preflight-sub mx-auto mt-2 max-w-[52ch] text-[13.5px] leading-relaxed text-[#6B3A56] min-[720px]:text-[15.5px]">
                 Quick 60 second warm up before your birthday surprises begin at twelve!
               </p>
             </header>
 
             {/* 2 Interactive Setup Cards */}
-            <div className="pre-midnight-preflight-grid relative z-10 mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-2 md:gap-3.5">
+            <div className="pre-midnight-preflight-grid relative z-10 mt-5 grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-4">
               {/* Card 1: Microphone & Sound */}
               <div
                 data-testid="preflight-mic-card"
@@ -1059,7 +1061,7 @@ export function PreMidnightShow({
                 }
               }}
               aria-label="Tap to charge midnight birthday magic"
-              className={`relative z-10 mt-3 cursor-pointer overflow-hidden rounded-2xl border px-4 py-3 text-center transition-all active:scale-[0.99] sm:py-3.5 ${
+              className={`relative z-10 mt-4 cursor-pointer overflow-hidden rounded-2xl border px-4 py-3 text-center transition-all active:scale-[0.99] sm:py-3.5 ${
                 checklistReady
                   ? 'border-[#E6B85C] bg-gradient-to-r from-[#FFF5FA] via-[#FFFBF0] to-[#F9F0FF] shadow-[0_0_24px_rgba(230,184,92,0.28)]'
                   : 'border-[#EBCDE0] bg-gradient-to-r from-[#FFF7FB] via-[#FFFDF8] to-[#FAF3FF]'
@@ -1126,9 +1128,11 @@ export function PreMidnightShow({
         <main
           data-testid="pre-midnight-phase-modino"
           data-substage={showState.modinoSubStage ?? 'playground'}
-          className="relative z-10 flex h-full w-full items-center justify-center px-3 pb-4 pt-12 sm:px-5 sm:pt-14"
+          className={`relative z-10 flex h-full w-full items-center justify-center px-4 pt-14 sm:px-6 sm:pt-16 ${
+            isPreviewMode ? 'pb-16' : 'pb-6'
+          }`}
         >
-          <section className="pre-midnight-modino-card relative flex flex-col items-center justify-between rounded-[26px] border border-[#E6B85C]/80 bg-[#FFFDF9]/92 text-center shadow-[0_28px_72px_-28px_rgba(122,45,79,0.28)] backdrop-blur-md">
+          <section className="pre-midnight-modino-card relative flex max-h-[calc(100dvh-116px)] min-h-[420px] w-full max-w-[440px] flex-col items-center justify-between rounded-[26px] border border-[#E6B85C]/80 bg-[#FFFDF9]/92 px-6 py-7 text-center shadow-[0_28px_72px_-28px_rgba(122,45,79,0.28)] backdrop-blur-md min-[720px]:h-[min(640px,calc(100dvh-124px))] min-[720px]:min-h-[480px] min-[720px]:max-w-[640px] min-[720px]:px-10 min-[720px]:py-10 [.redmi-pad-2-pro_&]:min-h-[480px] [.redmi-pad-2-pro_&]:max-w-[640px] [.redmi-pad-2-pro_&]:px-10 [.redmi-pad-2-pro_&]:py-10">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-[8px] rounded-[20px] border border-[#E6B85C]/30"
@@ -1139,10 +1143,10 @@ export function PreMidnightShow({
               <p className="pre-midnight-eyebrow font-bold uppercase tracking-[0.22em] text-[#B87D28]">
                 {isEarlyModinoDebut ? EARLY_MODINO_EYEBROW : MODINO_DEBUT_COPY.eyebrow}
               </p>
-              <h1 className="pre-midnight-modino-title font-display mt-1 font-semibold tracking-tight text-[#3A1233]">
+              <h1 className="pre-midnight-modino-title font-display mt-1.5 text-[25px] leading-tight font-semibold tracking-tight text-[#3A1233] min-[720px]:text-[34px]">
                 Say Hello to <span className="whitespace-nowrap">Modino 🐰✨</span>
               </h1>
-              <p className="pre-midnight-modino-sub mx-auto mt-1 max-w-[50ch] text-[#5C2E4A]">
+              <p className="pre-midnight-modino-sub mx-auto mt-2 max-w-[46ch] text-[13.5px] leading-relaxed text-[#5C2E4A] min-[720px]:text-[15.5px]">
                 {MODINO_DEBUT_COPY.introLine}
               </p>
             </header>
@@ -1151,7 +1155,7 @@ export function PreMidnightShow({
             <div
               ref={arenaRef}
               data-testid="pre-midnight-modino-arena"
-              className="pre-midnight-modino-arena relative z-10 flex w-full flex-1 flex-col items-center justify-center overflow-visible pt-10 pb-2"
+              className="pre-midnight-modino-arena relative z-10 mt-3 flex min-h-[210px] w-full flex-1 flex-col items-center justify-center overflow-visible pt-12 pb-3 min-[720px]:mt-0 min-[720px]:min-h-[250px] min-[720px]:pt-10"
             >
               {/* Soft spotlight halo under Modino */}
               <div
@@ -1198,12 +1202,14 @@ export function PreMidnightShow({
       {showState.phase === 'story' && showState.beat && (
         <main
           data-testid="pre-midnight-phase-a"
-          className="relative z-10 flex w-full items-center justify-center px-4 sm:px-6"
+          className={`relative z-10 flex w-full items-center justify-center px-4 pt-14 sm:px-6 sm:pt-16 ${
+            isPreviewMode ? 'pb-16' : 'pb-6'
+          }`}
         >
           <article
             key={showState.beat.id}
             data-testid={`pre-midnight-beat-${showState.beatIndex}`}
-            className="pre-midnight-card relative z-10 flex flex-col items-center justify-center rounded-[26px] border border-[#E6B85C]/75 bg-[#FFFDF9]/92 text-center shadow-[0_28px_72px_-28px_rgba(122,45,79,0.28)] backdrop-blur-md"
+            className="pre-midnight-card relative z-10 flex flex-col items-center justify-center rounded-[26px] border border-[#E6B85C]/75 bg-[#FFFDF9]/92 !px-6 !py-7 text-center shadow-[0_28px_72px_-28px_rgba(122,45,79,0.28)] backdrop-blur-md min-[720px]:!px-10 min-[720px]:!py-10 [.redmi-pad-2-pro_&]:!px-10 [.redmi-pad-2-pro_&]:!py-10"
           >
             {/* Inner rose-gold double frame */}
             <div
@@ -1390,11 +1396,11 @@ export function PreMidnightShow({
         </main>
       )}
 
-      {/* Owner-only bottom-left preview control strip (NEVER rendered in live midnight mode) */}
+      {/* Owner-only centered bottom preview control strip (NEVER rendered in live midnight mode) */}
       {isPreviewMode && (
         <div
           data-testid="pre-midnight-owner-controls"
-          className="fixed bottom-3 left-3 z-40 flex flex-wrap items-center gap-1 rounded-full border border-white/25 bg-[#2A0E22]/86 px-2.5 py-1.5 text-[11px] font-semibold text-[#FFEBF3] shadow-lg backdrop-blur-md sm:bottom-4 sm:left-4 sm:gap-1.5 sm:px-3"
+          className="fixed bottom-3 left-1/2 z-40 flex max-w-[calc(100vw-24px)] -translate-x-1/2 flex-wrap items-center justify-center gap-1 rounded-full border border-white/25 bg-[#2A0E22]/86 px-2.5 py-1.5 text-[11px] font-semibold text-[#FFEBF3] shadow-lg backdrop-blur-md sm:bottom-4 sm:gap-1.5 sm:px-3"
         >
           <button
             type="button"
