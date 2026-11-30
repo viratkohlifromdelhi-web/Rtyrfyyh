@@ -199,7 +199,7 @@ export const ModinoSvgAccessories: React.FC<ModinoSvgAccessoriesProps> = ({
         </g>
       )}
 
-      {/* 2. Independent Overlay: Pastel Headphones (when Milky BGM plays) */}
+      {/* 2. Independent Overlay: Pastel Headphones (controlled by manual Headphones toggle) */}
       {showHeadphones && (
         <g data-testid="modino-headphones-overlay">
           <path

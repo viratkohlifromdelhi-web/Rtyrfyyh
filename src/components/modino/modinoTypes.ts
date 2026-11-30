@@ -91,6 +91,7 @@ export interface FlingStepResult {
 export const MODINO_XP_STORAGE_KEY = 'morgan_modino_xp';
 export const MODINO_CLOSET_STORAGE_KEY = 'morgan_modino_closet';
 export const MODINO_CROWN_UNLOCKED_KEY = 'morgan_modino_crown_unlocked';
+export const MODINO_HEADPHONES_STORAGE_KEY = 'morgan_modino_headphones';
 
 export const MODINO_HEAD_PAT_MAX_REL_Y = 0.42;
 export const MODINO_HEAD_PAT_RATIO = 1.6;
@@ -228,6 +229,8 @@ export const MODINO_30_LINES = {
   micBounceOn: 'Sound bounce on! Talk or play music! 🎤',
   micBounceOff: 'Sound bounce resting quietly! 🤍',
   micDenied: 'Mic permission stayed off! All good! 🤍',
+  headphonesOn: 'Music mode on! Vibing! 🎧',
+  headphonesOff: 'Headphones off! All ears!',
 } as const;
 
 export const MODINO_MINI_MENU_LABELS = {
@@ -237,7 +240,8 @@ export const MODINO_MINI_MENU_LABELS = {
   bestiesPrefix: 'Besties',
   feed: 'Feed',
   closet: 'Closet',
-  stars: 'Stars',
+  headphones: 'Headphones',
+  headphonesOn: 'On',
   selfie: 'Selfie',
   topRide: 'Top',
   bounce: 'Bounce',
@@ -326,6 +330,29 @@ export function writeModinoCloset(
   if (!store) return;
   try {
     store.setItem(MODINO_CLOSET_STORAGE_KEY, accessory);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function readModinoHeadphones(storage?: Pick<Storage, 'getItem'> | null): boolean {
+  const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+  if (!store) return false;
+  try {
+    return store.getItem(MODINO_HEADPHONES_STORAGE_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function writeModinoHeadphones(
+  on: boolean,
+  storage?: Pick<Storage, 'setItem'> | null,
+): void {
+  const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
+  if (!store) return;
+  try {
+    store.setItem(MODINO_HEADPHONES_STORAGE_KEY, on ? 'true' : 'false');
   } catch {
     // Ignore storage errors
   }

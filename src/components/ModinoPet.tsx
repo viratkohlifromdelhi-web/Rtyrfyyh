@@ -8,7 +8,6 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react';
-import { X } from 'lucide-react';
 import { trackEvent } from '../utils/analytics';
 import { haptics } from '../utils/haptics';
 import {
@@ -66,7 +65,6 @@ import { ModinoMiniMenu } from './modino/ModinoMiniMenu';
 import { ModinoParticles } from './modino/ModinoParticles';
 import {
   MODINO_30_LINES,
-  MODINO_CATCH_STARS_DURATION_MS,
   MODINO_CLOSET_META,
   MODINO_HEAD_PAT_BAND_PX,
   MODINO_HEAD_PAT_REVERSALS_REQUIRED,
@@ -81,25 +79,24 @@ import {
   MODINO_XP_REWARDS,
   addModinoXp,
   computePinchRatio,
-  createCatchStars,
   createCrownUnlockParticles,
   createHugWaveParticles,
   createSnackCrumbParticles,
-  createStarPopParticles,
   cycleModinoCloset,
   detectEarTugZone,
   detectHeadPatZone,
   isHorizontalHeadRub,
   readModinoCloset,
   readModinoCrownUnlocked,
+  readModinoHeadphones,
   readModinoXp,
   resolveActiveHeadgear,
   resolveBroadcastActingMode,
   writeModinoCloset,
   writeModinoCrownUnlocked,
+  writeModinoHeadphones,
   writeModinoXp,
   type GestureMode,
-  type ModinoCatchStar,
   type ModinoClosetAccessory,
   type ModinoCustomParticle,
   type ModinoEarTwitch,
@@ -267,7 +264,6 @@ export function ModinoPet({
   const [activeLiveMood, setActiveLiveMood] = useState<LiveBroadcastMood | null>(null);
   const [liveAnimKey, setLiveAnimKey] = useState(0);
   const [liveConfetti, setLiveConfetti] = useState<LiveConfettiParticle[]>([]);
-  const [isTucked, setIsTucked] = useState(false);
   const [hasEntered, setHasEntered] = useState(isPreMidnight);
   const [isTabHidden, setIsTabHidden] = useState(
     () => typeof document !== 'undefined' && document.hidden,
@@ -289,16 +285,15 @@ export function ModinoPet({
   const [xp, setXp] = useState<number>(() => readModinoXp());
   const [crownUnlocked, setCrownUnlocked] = useState<boolean>(() => readModinoCrownUnlocked());
   const [manualCloset, setManualCloset] = useState<ModinoClosetAccessory>(() => readModinoCloset());
+  const [headphonesOn, setHeadphonesOn] = useState<boolean>(() => readModinoHeadphones());
   const [specialEyes, setSpecialEyes] = useState<ModinoSpecialEyes>('none');
   const [earTwitch, setEarTwitch] = useState<ModinoEarTwitch>('none');
   const [isPurring, setIsPurring] = useState(false);
   const [isDizzyWobble, setIsDizzyWobble] = useState(false);
-  const [isBackflipping, setIsBackflipping] = useState(false);
   const [isChomping, setIsChomping] = useState(false);
   const [isBalloonRide, setIsBalloonRide] = useState(false);
   const [isTapliCheer, setIsTapliCheer] = useState(false);
   const [showSelfieFlash, setShowSelfieFlash] = useState(false);
-  const [catchStars, setCatchStars] = useState<ModinoCatchStar[]>([]);
   const [customParticles, setCustomParticles] = useState<ModinoCustomParticle[]>([]);
   const [flyingSnack, setFlyingSnack] = useState<FlyingSnackState | null>(null);
   const [debutEnterDone, setDebutEnterDone] = useState<boolean>(!isPreMidnight);
@@ -331,9 +326,6 @@ export function ModinoPet({
   const isActiveRef = useRef(isActive);
   isActiveRef.current = isActive;
 
-  const isTuckedRef = useRef(isTucked);
-  isTuckedRef.current = isTucked;
-
   const hasEnteredRef = useRef(hasEntered);
   hasEnteredRef.current = hasEntered;
 
@@ -344,7 +336,6 @@ export function ModinoPet({
   isSnappingBackRef.current = isSnappingBack;
 
   const isLiveBroadcastActiveRef = useRef(false);
-  const pendingLiveBroadcastRef = useRef<LiveBroadcastRecord | null>(null);
   const seenBroadcastIdsRef = useRef<Set<string>>(readSeenLiveBroadcastIds());
 
   const bubbleVisibleRef = useRef(false);
@@ -356,7 +347,6 @@ export function ModinoPet({
   const moodResetTimerRef = useRef<number | null>(null);
   const wakeFollowupTimerRef = useRef<number | null>(null);
   const greetingTimerRef = useRef<number | null>(null);
-  const untuckTimerRef = useRef<number | null>(null);
   const liveConfettiTimerRef = useRef<number | null>(null);
   const poseResetTimerRef = useRef<number | null>(null);
   const blushResetTimerRef = useRef<number | null>(null);
@@ -395,12 +385,10 @@ export function ModinoPet({
   const crownUnlockedRef = useRef(crownUnlocked);
   crownUnlockedRef.current = crownUnlocked;
   const customParticleIdRef = useRef(1);
-  const catchStarIdRef = useRef(1);
   const hugChargeTimerRef = useRef<number | null>(null);
   const hugBurstTimerRef = useRef<number | null>(null);
   const megaTimerRef = useRef<number | null>(null);
   const peekTimerRef = useRef<number | null>(null);
-  const starsTimerRef = useRef<number | null>(null);
   const specialEffectTimerRef = useRef<number | null>(null);
   const tapliCheerTimerRef = useRef<number | null>(null);
   const customParticleTimerRef = useRef<number | null>(null);
@@ -450,7 +438,6 @@ export function ModinoPet({
     clearTimer(moodResetTimerRef);
     clearTimer(wakeFollowupTimerRef);
     clearTimer(greetingTimerRef);
-    clearTimer(untuckTimerRef);
     clearTimer(liveConfettiTimerRef);
     clearTimer(poseResetTimerRef);
     clearTimer(blushResetTimerRef);
@@ -462,7 +449,6 @@ export function ModinoPet({
     clearTimer(hugBurstTimerRef);
     clearTimer(megaTimerRef);
     clearTimer(peekTimerRef);
-    clearTimer(starsTimerRef);
     clearTimer(specialEffectTimerRef);
     clearTimer(tapliCheerTimerRef);
     clearTimer(customParticleTimerRef);
@@ -470,7 +456,6 @@ export function ModinoPet({
     setLiveConfetti([]);
     setActionParticles([]);
     setCustomParticles([]);
-    setCatchStars([]);
     setFlyingSnack(null);
     setPoseOverride('none');
     setBlushLevel('normal');
@@ -483,7 +468,6 @@ export function ModinoPet({
     setEarTwitch('none');
     setIsPurring(false);
     setIsDizzyWobble(false);
-    setIsBackflipping(false);
     setIsChomping(false);
     setIsBalloonRide(false);
     setIsTapliCheer(false);
@@ -499,7 +483,7 @@ export function ModinoPet({
   }, [cancelPhysics, clearAllHeartTimers]);
 
   const spawnActionParticles = useCallback((theme: ModinoParticleTheme) => {
-    if (!isActiveRef.current || isTuckedRef.current) return;
+    if (!isActiveRef.current) return;
     clearTimer(actionParticleTimerRef);
     const created = createModinoActionParticles(
       theme,
@@ -523,7 +507,7 @@ export function ModinoPet({
       mood: ModinoMood;
       category?: ModinoReactionCategory;
     }) => {
-      if (!isActiveRef.current || isTuckedRef.current) return;
+      if (!isActiveRef.current) return;
 
       const reduced = prefersReducedMotion();
       const count = getModinoMicroHeartCount({
@@ -600,7 +584,7 @@ export function ModinoPet({
   const showNextSleepMutter = useCallback((playSigh: boolean) => {
     clearTimer(sleepMutterTimerRef);
     clearTimer(bubbleTimerRef);
-    if (!isActiveRef.current || isTuckedRef.current || moodRef.current !== 'sleepy_zzz') {
+    if (!isActiveRef.current || moodRef.current !== 'sleepy_zzz') {
       return;
     }
 
@@ -619,7 +603,7 @@ export function ModinoPet({
       setIsBubbleSleepy(false);
 
       // Keep cycling through sleepy mutters gently while Modino stays asleep
-      if (isActiveRef.current && !isTuckedRef.current && moodRef.current === 'sleepy_zzz') {
+      if (isActiveRef.current && moodRef.current === 'sleepy_zzz') {
         sleepMutterTimerRef.current = window.setTimeout(() => {
           sleepMutterTimerRef.current = null;
           showNextSleepMutter(false);
@@ -631,7 +615,7 @@ export function ModinoPet({
   const scheduleSleepCountdown = useCallback(() => {
     clearTimer(sleepTimerRef);
     clearTimer(sleepMutterTimerRef);
-    if (!isActiveRef.current || isTuckedRef.current || !hasEnteredRef.current) return;
+    if (!isActiveRef.current || !hasEnteredRef.current) return;
     if (isLiveBroadcastActiveRef.current || isDraggingRef.current) return;
     if (moodRef.current === 'sleepy_zzz') return;
 
@@ -639,7 +623,6 @@ export function ModinoPet({
       sleepTimerRef.current = null;
       if (
         !isActiveRef.current ||
-        isTuckedRef.current ||
         isLiveBroadcastActiveRef.current ||
         isDraggingRef.current
       ) {
@@ -727,7 +710,7 @@ export function ModinoPet({
 
   const wakeUpStartled = useCallback(
     (followup?: () => void) => {
-      if (!isActiveRef.current || isTuckedRef.current) return;
+      if (!isActiveRef.current) return;
       if (moodRef.current !== 'sleepy_zzz') {
         followup?.();
         return;
@@ -755,7 +738,7 @@ export function ModinoPet({
       if (followup) {
         wakeFollowupTimerRef.current = window.setTimeout(() => {
           wakeFollowupTimerRef.current = null;
-          if (!isActiveRef.current || isTuckedRef.current) return;
+          if (!isActiveRef.current) return;
           followup();
         }, WAKE_FOLLOWUP_DELAY_MS);
       } else {
@@ -780,7 +763,7 @@ export function ModinoPet({
 
   const triggerCategoryReaction = useCallback(
     (category: ModinoReactionCategory, options?: { triggerRipple?: boolean; logAnalytics?: boolean }) => {
-      if (!isActiveRef.current || isTuckedRef.current) return;
+      if (!isActiveRef.current) return;
       // Preserve active owner live broadcast & active drag against passive section/scroll chatter
       if (isLiveBroadcastActiveRef.current || isDraggingRef.current) return;
 
@@ -899,13 +882,6 @@ export function ModinoPet({
       // Mark seen immediately in both memory and sessionStorage so reloads never replay
       seenBroadcastIdsRef.current = markLiveBroadcastIdSeen(record.broadcastId);
 
-      // If Modino was tucked away, auto-untuck first and deliver cleanly once mounted
-      if (isTuckedRef.current) {
-        pendingLiveBroadcastRef.current = record;
-        setIsTucked(false);
-        return;
-      }
-
       deliverLiveBroadcastNow(record);
     },
     [deliverLiveBroadcastNow, isBlockedByOverlay, isReadyAfterCurtain, isSiteRevealed],
@@ -954,7 +930,7 @@ export function ModinoPet({
       };
     }
 
-    if (!hasGreetedRef.current && !isTucked) {
+    if (!hasGreetedRef.current) {
       const remainingDelayMs =
         typeof curtainCompletedAtMs === 'number'
           ? computeModinoEntranceDelayMs({
@@ -970,7 +946,7 @@ export function ModinoPet({
 
       greetingTimerRef.current = window.setTimeout(() => {
         greetingTimerRef.current = null;
-        if (!isActiveRef.current || isTuckedRef.current) return;
+        if (!isActiveRef.current) return;
         hasGreetedRef.current = true;
         hasEnteredRef.current = true;
         setHasEntered(true);
@@ -992,7 +968,6 @@ export function ModinoPet({
   }, [
     isActive,
     isPreMidnight,
-    isTucked,
     entranceDelayMs,
     curtainCompletedAtMs,
     applyMood,
@@ -1007,7 +982,7 @@ export function ModinoPet({
     const handleBusEvent = (event: Event) => {
       const detail = (event as CustomEvent<ModinoEventDetail>).detail;
       if (!detail?.category) return;
-      if (!isActiveRef.current || isTuckedRef.current) return;
+      if (!isActiveRef.current) return;
 
       if (!hasEnteredRef.current) {
         clearTimer(greetingTimerRef);
@@ -1073,23 +1048,9 @@ export function ModinoPet({
     };
   }, [showReaction, triggerCategoryReaction, wakeUpStartled]);
 
-  // Flush any live broadcast that triggered an auto-untuck once Modino is untucked and active
-  useEffect(() => {
-    if (!isActive || isTucked || !hasEntered) return;
-    const pending = pendingLiveBroadcastRef.current;
-    if (!pending) return;
-    pendingLiveBroadcastRef.current = null;
-    const frameId = window.requestAnimationFrame(() => {
-      deliverLiveBroadcastNow(pending);
-    });
-    return () => {
-      window.cancelAnimationFrame(frameId);
-    };
-  }, [deliverLiveBroadcastNow, hasEntered, isActive, isTucked]);
-
   // Real-time Firestore listener for Remote Modino Live Broadcasts (/site_config/live_broadcast).
   // Strictly gated to Stage 4 after Modino's +2s post-curtain arrival (never interrupts Stages 1, 2, or 3 or PreMidnightShow).
-  // Remains active even when Modino is sleeping or tucked so live messages auto-wake and untuck her.
+  // Remains active even when Modino is sleeping so live messages auto-wake her.
   useEffect(() => {
     if (isPreMidnight || !isSiteRevealed || !isReadyAfterCurtain || isBlockedByOverlay || !hasEntered) {
       return;
@@ -1128,7 +1089,7 @@ export function ModinoPet({
 
   // Global passive activity tracker for 40s inactivity sleep, instant wake-up, and fast scroll cheer
   useEffect(() => {
-    if (isPreMidnight || !isActive || isTucked || !hasEntered) return;
+    if (isPreMidnight || !isActive || !hasEntered) return;
 
     lastScrollYRef.current = window.scrollY;
     lastScrollTimeRef.current = performance.now();
@@ -1208,11 +1169,11 @@ export function ModinoPet({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('scroll', onScroll);
     };
-  }, [isActive, isTucked, hasEntered, scheduleSleepCountdown, spawnActionParticles, wakeUpStartled]);
+  }, [isActive, isPreMidnight, hasEntered, scheduleSleepCountdown, spawnActionParticles, wakeUpStartled]);
 
-  // Autonomous cozy idle life every 9s to 15s (pauses during drag, sleep, tucked, or LIVE broadcast)
+  // Autonomous cozy idle life every 9s to 15s (pauses during drag, sleep, or LIVE broadcast)
   useEffect(() => {
-    if (!isActive || isTucked || !hasEntered) {
+    if (!isActive || !hasEntered) {
       clearTimer(idleLifeTimerRef);
       return;
     }
@@ -1228,7 +1189,6 @@ export function ModinoPet({
 
         if (
           isActiveRef.current &&
-          !isTuckedRef.current &&
           !isDraggingRef.current &&
           !isSnappingBackRef.current &&
           !isLiveBroadcastActiveRef.current &&
@@ -1279,11 +1239,11 @@ export function ModinoPet({
       cancelled = true;
       clearTimer(idleLifeTimerRef);
     };
-  }, [isActive, isTucked, hasEntered]);
+  }, [isActive, hasEntered]);
 
   // Single lightweight IntersectionObserver fallback for non-clicked sections (Stage 4 dock only)
   useEffect(() => {
-    if (isPreMidnight || !isActive || isTucked || !hasEntered || typeof IntersectionObserver === 'undefined') return;
+    if (isPreMidnight || !isActive || !hasEntered || typeof IntersectionObserver === 'undefined') return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -1323,7 +1283,7 @@ export function ModinoPet({
       window.clearTimeout(rescanTimer);
       observer.disconnect();
     };
-  }, [isActive, isPreMidnight, isTucked, hasEntered, triggerCategoryReaction]);
+  }, [isActive, isPreMidnight, hasEntered, triggerCategoryReaction]);
 
   const executeLivelyTap = useCallback(() => {
     const nowMs = Date.now();
@@ -1362,7 +1322,7 @@ export function ModinoPet({
           poseResetTimerRef.current = null;
           if (!isDraggingRef.current) {
             setPoseOverride('none');
-            if (spec.action === 'tickle' && isActiveRef.current && !isTuckedRef.current) {
+            if (spec.action === 'tickle' && isActiveRef.current) {
               try {
                 haptics.modinoTickleComplete();
               } catch {
@@ -1451,7 +1411,7 @@ export function ModinoPet({
   }, [showTemporaryStatusBubble]);
 
   const spawnCustomParticles = useCallback((items: ModinoCustomParticle[], clearAfterMs = 1400) => {
-    if (!isActiveRef.current || isTuckedRef.current) return;
+    if (!isActiveRef.current) return;
     clearTimer(customParticleTimerRef);
     setCustomParticles(items);
     customParticleTimerRef.current = window.setTimeout(() => {
@@ -1493,7 +1453,7 @@ export function ModinoPet({
   // Modino 3.0 Sensor & Ambient Hook (Eye-Tracking, Shake-to-Dizzy, Battery, Section Costumes, Music, IST Pajamas, Opt-in Mic Bounce)
   const triggerDizzySpell = useCallback(
     (line: string, durationMs = 2500) => {
-      if (!isActiveRef.current || isTuckedRef.current || isLiveBroadcastActiveRef.current) return;
+      if (!isActiveRef.current || isLiveBroadcastActiveRef.current) return;
       clearTimer(specialEffectTimerRef);
       setIsPeekABoo(false);
       setSpecialEyes('dizzy');
@@ -1520,7 +1480,7 @@ export function ModinoPet({
 
   const sensors = useModinoSensors({
     enabled: isActive && hasEntered,
-    isTucked,
+    isTucked: false,
     avatarRef: avatarBtnRef,
     onShakeDizzy: () => triggerDizzySpell(MODINO_30_LINES.shakeDizzy, 2500),
     onLowBatteryYawn: () => {
@@ -1536,7 +1496,7 @@ export function ModinoPet({
 
   // Feature #8: Peek-a-Boo Mode (Stage 4 dock only — disabled in PreMidnightShow spotlight)
   useEffect(() => {
-    if (isPreMidnight || !isActive || isTucked || !hasEntered) {
+    if (isPreMidnight || !isActive || !hasEntered) {
       clearTimer(peekTimerRef);
       return;
     }
@@ -1552,7 +1512,6 @@ export function ModinoPet({
         if (cancelled) return;
         if (
           isActiveRef.current &&
-          !isTuckedRef.current &&
           !isDraggingRef.current &&
           !isSnappingBackRef.current &&
           !isLiveBroadcastActiveRef.current &&
@@ -1572,7 +1531,7 @@ export function ModinoPet({
       cancelled = true;
       clearTimer(peekTimerRef);
     };
-  }, [isActive, isPreMidnight, isTucked, hasEntered]);
+  }, [isActive, isPreMidnight, hasEntered]);
 
   // Deliver scripted PreMidnightShow entrance spin & 11:57:55 farewell wave cues cleanly
   useEffect(() => {
@@ -1613,13 +1572,13 @@ export function ModinoPet({
     }
   }, [applyMood, externalCue, isActive, showTemporaryStatusBubble, spawnActionParticles]);
 
-  // Mini-Menu Action Handlers (Feed, Closet, Catch Stars, Selfie, Balloon Top Ride)
+  // Mini-Menu Action Handlers (Feed, Closet, Headphones, Selfie, Balloon Top Ride)
   const handleFeedSnack = useCallback(
     (
       snackId: ModinoSnackId,
       meta?: { emoji: string; originX?: number; originY?: number },
     ) => {
-      if (!isActiveRef.current || isTuckedRef.current) return;
+      if (!isActiveRef.current) return;
       setIsPeekABoo(false);
       clearTimer(specialEffectTimerRef);
       clearTimer(flyingSnackTimerRef);
@@ -1702,87 +1661,45 @@ export function ModinoPet({
     }, 620);
   }, [manualCloset, showTemporaryStatusBubble]);
 
-  const handleStartCatchStars = useCallback(() => {
-    if (!isActiveRef.current || isTuckedRef.current) return;
+  const handleToggleHeadphones = useCallback(() => {
+    if (!isActiveRef.current) return;
     setIsPeekABoo(false);
-    clearTimer(starsTimerRef);
-    const spawned = createCatchStars(() => catchStarIdRef.current++);
-    setCatchStars(spawned);
-    applyMood('jump');
-    showTemporaryStatusBubble(MODINO_30_LINES.starsStart, 2200);
+    clearTimer(poseResetTimerRef);
+    clearTimer(moodResetTimerRef);
+    const next = !headphonesOn;
+    setHeadphonesOn(next);
+    writeModinoHeadphones(next);
     try {
-      haptics.light();
+      haptics.tap();
     } catch {
       // silent
     }
-    playUiSfx('surprise_bling');
-
-    starsTimerRef.current = window.setTimeout(() => {
-      starsTimerRef.current = null;
-      setCatchStars((prev) => {
-        if (prev.some((s) => !s.popped)) {
-          showTemporaryStatusBubble(MODINO_30_LINES.starsTimeout, 2200);
-        }
-        return [];
-      });
-    }, MODINO_CATCH_STARS_DURATION_MS);
-  }, [applyMood, showTemporaryStatusBubble]);
-
-  const handlePopCatchStar = useCallback(
-    (star: ModinoCatchStar) => {
-      try {
-        haptics.tap();
-      } catch {
-        // silent
+    playUiSfx(next ? 'wake_chirp' : 'toggle_click');
+    setPoseOverride('mini_hop');
+    setPoseAnimKey((k) => k + 1);
+    applyMood(next ? 'happy_smile' : 'idle');
+    showTemporaryStatusBubble(
+      next ? MODINO_30_LINES.headphonesOn : MODINO_30_LINES.headphonesOff,
+      2600,
+    );
+    poseResetTimerRef.current = window.setTimeout(() => {
+      poseResetTimerRef.current = null;
+      if (!isDraggingRef.current) {
+        setPoseOverride('none');
       }
-      playUiSfx('wake_chirp');
-      spawnCustomParticles(
-        createStarPopParticles(
-          () => customParticleIdRef.current++,
-          star.x + 14,
-          star.y + 14,
-          prefersReducedMotion(),
-        ),
-        900,
-      );
-
-      setCatchStars((prev) => {
-        const updated = prev.map((s) => (s.id === star.id ? { ...s, popped: true } : s));
-        const remaining = updated.filter((s) => !s.popped).length;
-        if (remaining === 0 && prev.length > 0) {
-          clearTimer(starsTimerRef);
-          clearTimer(specialEffectTimerRef);
-          setIsBackflipping(true);
-          setBlushLevel('super');
-          applyMood('laugh');
-          spawnCustomParticles(
-            createHugWaveParticles(() => customParticleIdRef.current++, prefersReducedMotion()),
-            1450,
-          );
-          try {
-            haptics.success();
-          } catch {
-            // silent
-          }
-          playUiSfx('wake_chirp');
-          showTemporaryStatusBubble(MODINO_30_LINES.starsVictory, 3200);
-          awardFriendshipXp(MODINO_XP_REWARDS.catch_stars_win);
-          specialEffectTimerRef.current = window.setTimeout(() => {
-            specialEffectTimerRef.current = null;
-            setIsBackflipping(false);
-            setBlushLevel('normal');
-            if (moodRef.current !== 'sleepy_zzz') applyMood('idle');
-          }, 1050);
-          return [];
+    }, 620);
+    if (next) {
+      moodResetTimerRef.current = window.setTimeout(() => {
+        moodResetTimerRef.current = null;
+        if (moodRef.current !== 'sleepy_zzz' && !isDraggingRef.current) {
+          applyMood('idle');
         }
-        return updated;
-      });
-    },
-    [applyMood, awardFriendshipXp, showTemporaryStatusBubble, spawnCustomParticles],
-  );
+      }, 1600);
+    }
+  }, [applyMood, headphonesOn, showTemporaryStatusBubble]);
 
   const handleTriggerSelfie = useCallback(() => {
-    if (!isActiveRef.current || isTuckedRef.current) return;
+    if (!isActiveRef.current) return;
     setIsPeekABoo(false);
     clearTimer(specialEffectTimerRef);
     setSpecialEyes('wink_selfie');
@@ -1808,7 +1725,7 @@ export function ModinoPet({
   }, [applyMood, awardFriendshipXp, showTemporaryStatusBubble]);
 
   const handleBalloonRide = useCallback(() => {
-    if (!isActiveRef.current || isTuckedRef.current) return;
+    if (!isActiveRef.current) return;
     setIsPeekABoo(false);
     clearTimer(specialEffectTimerRef);
     setIsBalloonRide(true);
@@ -2222,7 +2139,7 @@ export function ModinoPet({
 
         const triggerLandingSquash = () => {
           setGestureMode('idle');
-          if (!isActiveRef.current || isTuckedRef.current) return;
+          if (!isActiveRef.current) return;
 
           setSpecialEyes('none');
           setIsDizzyWobble(false);
@@ -2351,42 +2268,6 @@ export function ModinoPet({
     ],
   );
 
-  const handleTuck = useCallback(() => {
-    try {
-      haptics.tap();
-    } catch {
-      // silent
-    }
-    playUiSfx('toggle_click');
-    clearAllTimers();
-    applyMood('idle');
-    setBubbleText(null);
-    setIsBubbleSleepy(false);
-    setIsTucked(true);
-  }, [applyMood, clearAllTimers]);
-
-  const handleUntuck = useCallback(() => {
-    try {
-      haptics.tap();
-    } catch {
-      // silent
-    }
-    setIsTucked(false);
-    clearTimer(untuckTimerRef);
-    untuckTimerRef.current = window.setTimeout(() => {
-      untuckTimerRef.current = null;
-      if (!isActiveRef.current || isTuckedRef.current) return;
-      const reaction = modinoReactionEngine.next('direct_tap');
-      showReaction(reaction, {
-        triggerRipple: true,
-        logAnalytics: true,
-        heartTrigger: 'direct_tap',
-        heartMood: reaction.mood,
-        category: 'direct_tap',
-      });
-    }, 80);
-  }, [showReaction]);
-
   const handleDismissBubble = useCallback(() => {
     clearTimer(bubbleTimerRef);
     isLiveBroadcastActiveRef.current = false;
@@ -2403,34 +2284,6 @@ export function ModinoPet({
 
   if (!isSiteRevealed || !isReadyAfterCurtain || isBlockedByOverlay) {
     return null;
-  }
-
-  // Collapsed ear-peek tab on left viewport edge for clean card screenshots
-  if (isTucked) {
-    return (
-      <div
-        className="pointer-events-none fixed z-[36]"
-        style={{
-          left: 'var(--safe-left)',
-          bottom: 'calc(24px + var(--safe-bottom))',
-        }}
-      >
-        <button
-          type="button"
-          data-testid="modino-peek-tab"
-          onClick={handleUntuck}
-          aria-label="Bring Modino back"
-          title="Bring Modino back"
-          className="pointer-events-auto flex min-h-[44px] items-center gap-1 rounded-r-[14px] rounded-l-none border border-l-0 border-[rgba(217,75,125,0.28)] bg-[#FFFDFB]/95 py-1.5 pr-2.5 pl-2 text-[9px] font-bold tracking-[0.03em] text-[#3A1233] shadow-[0_8px_20px_-8px_rgba(176,62,106,0.28)] backdrop-blur-sm transition-transform duration-150 hover:translate-x-0.5 active:scale-95 cursor-pointer"
-        >
-          <span>Modino</span>
-          <span
-            aria-hidden="true"
-            className="inline-block h-4 w-2.5 rotate-12 rounded-full bg-gradient-to-b from-[#E6DCFA] to-[#D1C1F2]"
-          />
-        </button>
-      </div>
-    );
   }
 
   const activeHeadgear = resolveActiveHeadgear({
@@ -2497,19 +2350,17 @@ export function ModinoPet({
     ? ''
     : isBubbleLive && activeLiveMood
       ? LIVE_MOOD_ANIM_CLASS[activeLiveMood]
-      : isBackflipping
-        ? 'modino-anim-backflip'
-        : isDizzyWobble || isDizzySpinning
-          ? 'modino-anim-dizzy'
-          : poseOverride === 'twirl'
-            ? 'modino-anim-twirl'
-            : poseOverride === 'happy_wiggle'
-              ? 'modino-anim-wiggle'
-              : mood === 'jump' && poseOverride === 'none' && !isDragging && !isFlinging
-                ? 'modino-anim-jump'
-                : isPreMidnight && !debutEnterDone && !isDragging && !isFlinging && !isSnappingBack
-                  ? 'animate-modino-debut-enter'
-                  : '';
+      : isDizzyWobble || isDizzySpinning
+        ? 'modino-anim-dizzy'
+        : poseOverride === 'twirl'
+          ? 'modino-anim-twirl'
+          : poseOverride === 'happy_wiggle'
+            ? 'modino-anim-wiggle'
+            : mood === 'jump' && poseOverride === 'none' && !isDragging && !isFlinging
+              ? 'modino-anim-jump'
+              : isPreMidnight && !debutEnterDone && !isDragging && !isFlinging && !isSnappingBack
+                ? 'animate-modino-debut-enter'
+                : '';
 
   const handleInnerAnimationEnd = (e: ReactAnimationEvent<HTMLSpanElement>) => {
     // Ignore bubbled animationend events from nested SVG children (blink, ear idle, etc.)
@@ -2521,14 +2372,13 @@ export function ModinoPet({
       }
       return;
     }
-    if (e.animationName === 'modino-backflip-smooth') {
-      setIsBackflipping(false);
-      return;
-    }
     if (e.animationName === 'modino-debut-enter') {
       setDebutEnterDone(true);
     }
   };
+
+  // In dock mode while Mini-Menu is open above Modino, shift normal speech bubbles to the right of Modino so nothing overlaps
+  const isBubbleRightOfDock = !isPreMidnight && isMiniMenuOpen && !isBubbleLive;
 
   return (
     <div
@@ -2541,6 +2391,7 @@ export function ModinoPet({
       data-dragging={isDragging ? 'true' : 'false'}
       data-gesture-mode={gestureMode}
       data-headgear={activeHeadgear}
+      data-headphones={headphonesOn ? 'true' : 'false'}
       data-xp={xp}
       data-peek-a-boo={isPeekABoo ? 'true' : 'false'}
       data-last-action={lastTapAction}
@@ -2549,7 +2400,7 @@ export function ModinoPet({
       aria-hidden={!hasEntered || undefined}
       className={
         isPreMidnight
-          ? 'relative z-[30] flex flex-col items-center justify-center select-none'
+          ? `relative ${isMiniMenuOpen ? 'z-[75]' : 'z-[30]'} flex flex-col items-center justify-center select-none`
           : `pointer-events-none fixed ${isMiniMenuOpen ? 'z-[75]' : 'z-[36]'} flex flex-col items-start ${
               hasEntered
                 ? 'animate-modino-entrance opacity-100'
@@ -2574,8 +2425,8 @@ export function ModinoPet({
         }`}
         style={positionLayerStyle}
       >
-        {/* Crisp Pastel Speech Bubble anchored above Modino (hidden while Mini-Menu is open unless LIVE) */}
-        {bubbleText && (!isMiniMenuOpen || isBubbleLive) && (
+        {/* Crisp Pastel Speech Bubble anchored cleanly without overlapping the Mini-Menu */}
+        {bubbleText && (
           <button
             key={`bubble-${bubbleKey}`}
             type="button"
@@ -2583,6 +2434,7 @@ export function ModinoPet({
             data-sleepy={isBubbleSleepy ? 'true' : 'false'}
             data-live-broadcast={isBubbleLive ? 'true' : 'false'}
             data-live-mood={isBubbleLive && activeLiveMood ? activeLiveMood : ''}
+            data-dock-menu-open={isBubbleRightOfDock ? 'true' : 'false'}
             onClick={(e) => {
               e.stopPropagation();
               handleDismissBubble();
@@ -2591,21 +2443,25 @@ export function ModinoPet({
             className={`animate-modino-bubble pointer-events-auto absolute z-10 w-max rounded-[18px] px-3.5 py-2 sm:px-4 sm:py-2.5 text-[12px] sm:text-[14px] lg:text-[14.5px] leading-[1.35] font-semibold text-[#3A1233] cursor-pointer transition-opacity duration-200 ${
               isPreMidnight
                 ? 'left-1/2 -translate-x-1/2 origin-bottom text-center max-w-[min(82vw,310px)] border-[1.2px] border-[#E6B85C]/70 bg-[#FFFDFB]/97 shadow-[0_12px_28px_-10px_rgba(122,45,79,0.28)]'
-                : isBubbleLive
-                  ? 'left-[4px] right-auto origin-bottom-left text-left border-[1.5px] border-[rgba(230,184,92,0.72)] bg-[#FFFDF8] shadow-[0_14px_30px_-8px_rgba(217,156,64,0.34),0_6px_14px_-6px_rgba(217,75,125,0.2)]'
-                  : 'left-[4px] right-auto origin-bottom-left text-left max-w-[min(195px,calc(100vw-32px))] sm:max-w-[min(260px,calc(100vw-32px))] lg:max-w-[min(285px,calc(100vw-32px))] border-[1.2px] border-[rgba(217,75,125,0.24)] bg-[#FFFDFB] shadow-[0_10px_26px_-10px_rgba(176,62,106,0.24)]'
+                : isBubbleRightOfDock
+                  ? 'left-[calc(100%+10px)] right-auto origin-left text-left max-w-[min(185px,calc(100vw-130px))] sm:max-w-[min(230px,calc(100vw-160px))] border-[1.2px] border-[rgba(217,75,125,0.24)] bg-[#FFFDFB] shadow-[0_10px_26px_-10px_rgba(176,62,106,0.24)]'
+                  : isBubbleLive
+                    ? 'left-[4px] right-auto origin-bottom-left text-left border-[1.5px] border-[rgba(230,184,92,0.72)] bg-[#FFFDF8] shadow-[0_14px_30px_-8px_rgba(217,156,64,0.34),0_6px_14px_-6px_rgba(217,75,125,0.2)]'
+                    : 'left-[4px] right-auto origin-bottom-left text-left max-w-[min(195px,calc(100vw-32px))] sm:max-w-[min(260px,calc(100vw-32px))] lg:max-w-[min(285px,calc(100vw-32px))] border-[1.2px] border-[rgba(217,75,125,0.24)] bg-[#FFFDFB] shadow-[0_10px_26px_-10px_rgba(176,62,106,0.24)]'
             } ${isBubbleSleepy ? 'opacity-85' : 'opacity-100'}`}
             style={
               isPreMidnight
                 ? { bottom: 'calc(100% + 10px)' }
-                : {
-                    bottom: 'calc(clamp(58px, 10.5vmin, 100px) + 12px)',
-                    ...(isBubbleLive
-                      ? {
-                          maxWidth: 'min(300px, calc(100vw - 32px - var(--safe-left) - var(--safe-right)))',
-                        }
-                      : {}),
-                  }
+                : isBubbleRightOfDock
+                  ? { bottom: '16px' }
+                  : {
+                      bottom: 'calc(clamp(58px, 10.5vmin, 100px) + 12px)',
+                      ...(isBubbleLive
+                        ? {
+                            maxWidth: 'min(300px, calc(100vw - 32px - var(--safe-left) - var(--safe-right)))',
+                          }
+                        : {}),
+                    }
             }
           >
             {isBubbleLive && (
@@ -2629,15 +2485,17 @@ export function ModinoPet({
               </span>
             )}
             <span className="relative z-[1] block break-words">{bubbleText}</span>
-            {/* Tiny rotated cream pointer tail aiming straight down toward Modino's head */}
+            {/* Tiny rotated cream pointer tail aiming toward Modino */}
             <span
               aria-hidden="true"
-              className={`pointer-events-none absolute -bottom-[6px] h-3 w-3 rotate-45 rounded-[2px] ${
+              className={`pointer-events-none absolute h-3 w-3 rotate-45 rounded-[2px] ${
                 isPreMidnight
-                  ? 'left-1/2 -translate-x-1/2 border-r-[1.2px] border-b-[1.2px] border-[#E6B85C]/70 bg-[#FFFDFB]'
-                  : isBubbleLive
-                    ? 'left-[22px] sm:left-[28px] right-auto border-r-[1.5px] border-b-[1.5px] border-[rgba(230,184,92,0.72)] bg-[#FFFDF8]'
-                    : 'left-[22px] sm:left-[28px] right-auto border-r-[1.2px] border-b-[1.2px] border-[rgba(217,75,125,0.24)] bg-[#FFFDFB]'
+                  ? '-bottom-[6px] left-1/2 -translate-x-1/2 border-r-[1.2px] border-b-[1.2px] border-[#E6B85C]/70 bg-[#FFFDFB]'
+                  : isBubbleRightOfDock
+                    ? 'bottom-[14px] -left-[6px] border-l-[1.2px] border-b-[1.2px] border-[rgba(217,75,125,0.24)] bg-[#FFFDFB]'
+                    : isBubbleLive
+                      ? '-bottom-[6px] left-[22px] sm:left-[28px] right-auto border-r-[1.5px] border-b-[1.5px] border-[rgba(230,184,92,0.72)] bg-[#FFFDF8]'
+                      : '-bottom-[6px] left-[22px] sm:left-[28px] right-auto border-r-[1.2px] border-b-[1.2px] border-[rgba(217,75,125,0.24)] bg-[#FFFDFB]'
               }`}
             />
           </button>
@@ -2791,12 +2649,8 @@ export function ModinoPet({
           })}
         </div>
 
-        {/* Modino 3.0 GPU Burst Particles & Interactive Catch-the-Stars targets */}
-        <ModinoParticles
-          particles={customParticles}
-          catchStars={catchStars}
-          onPopStar={handlePopCatchStar}
-        />
+        {/* Modino 3.0 GPU Burst Particles */}
+        <ModinoParticles particles={customParticles} />
 
         {/* Animated Snack Arcing Straight into Modino's Mouth (350ms) */}
         {flyingSnack && (
@@ -2867,17 +2721,17 @@ export function ModinoPet({
                 specialEyes={specialEyes}
                 earTwitch={earTwitch}
                 soundBounceLevel={sensors.soundBounceLevel}
-                isMusicBouncing={sensors.isMusicPlaying && mood === 'idle'}
+                isMusicBouncing={(headphonesOn || sensors.isMusicPlaying) && mood === 'idle'}
                 isPurring={isPurring}
                 isDizzyWobble={isDizzyWobble || isDizzySpinning}
-                isBackflipping={isBackflipping}
+                isBackflipping={false}
                 isChomping={isChomping}
                 isBalloonRide={isBalloonRide}
                 hideDefaultBow={hideDefaultBow}
                 accessoriesNode={
                   <ModinoSvgAccessories
                     headgear={activeHeadgear}
-                    showHeadphones={sensors.isMusicPlaying}
+                    showHeadphones={headphonesOn}
                     broadcastAct={broadcastAct}
                     isBalloonRide={isBalloonRide}
                     isTapliCheer={isTapliCheer}
@@ -2889,7 +2743,7 @@ export function ModinoPet({
         </button>
       </div>
 
-      {/* Layer 9: Compact Modino Name Label + Collapsible ✨ Mini-Menu + Clean Edge-Tuck Control */}
+      {/* Layer 9: Compact Modino Name Label + Collapsible ✨ Mini-Menu */}
       <div
         className={`${isPreMidnight ? 'mt-1.5' : '-mt-2'} flex items-center justify-center gap-1.5 self-center transition-opacity duration-200 ${
           hasEntered ? 'pointer-events-auto' : 'pointer-events-none'
@@ -2912,38 +2766,20 @@ export function ModinoPet({
           xp={xp}
           crownUnlocked={crownUnlocked}
           manualCloset={manualCloset}
-          isCatchStarsActive={catchStars.length > 0}
+          isHeadphonesOn={headphonesOn}
           isMicBounceOn={sensors.isMicBounceOn}
           avatarRef={avatarBtnRef}
           onFeedSnack={handleFeedSnack}
           onCycleCloset={handleCycleCloset}
-          onStartCatchStars={handleStartCatchStars}
+          onToggleHeadphones={handleToggleHeadphones}
           onTriggerSelfie={handleTriggerSelfie}
           onBalloonRide={handleBalloonRide}
           onToggleMicBounce={() => {
             void sensors.toggleMicBounce();
           }}
           hideBalloonRide={isPreMidnight}
-          panelAlign={isPreMidnight ? 'center' : 'left'}
+          panelPosition={isPreMidnight ? 'below_arena' : 'above_dock'}
         />
-
-        {!isPreMidnight && (
-          <button
-            type="button"
-            data-testid="modino-tuck-btn"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleTuck();
-            }}
-            aria-label="Hide Modino to left edge"
-            title="Hide Modino"
-            className="-ml-1 group flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full cursor-pointer focus-visible:outline-2 focus-visible:outline-[#D94B7D]"
-          >
-            <span className="flex h-[20px] w-[20px] sm:h-[24px] sm:w-[24px] items-center justify-center rounded-full border border-[rgba(217,75,125,0.22)] bg-[rgba(255,253,250,0.95)] text-[#7A4A63] shadow-xs transition-colors group-hover:border-[#D94B7D] group-hover:text-[#3A1233] group-active:scale-95">
-              <X className="h-2.5 w-2.5 sm:h-3 sm:w-3" aria-hidden="true" />
-            </span>
-          </button>
-        )}
       </div>
     </div>
   );

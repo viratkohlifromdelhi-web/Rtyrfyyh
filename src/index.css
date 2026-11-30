@@ -5633,6 +5633,10 @@ html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="modino-speech-bubble"] {
   max-width: 260px !important;
 }
 
+html.redmi-pad-2-pro [data-testid="modino-speech-bubble"][data-dock-menu-open="true"] {
+  bottom: 14px !important;
+}
+
 /* Bottom page clearance in Portrait so Modino never overlaps Closing Sign-Off footer */
 html.redmi-pad-2-pro.redmi-pad-portrait [data-testid="closing-signoff-footer"] {
   padding-bottom: 112px !important;
