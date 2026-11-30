@@ -59,8 +59,8 @@ interface AdminTapliControlsTabProps {
   onResetVaultTimer: () => void;
   onInstantUnlockVaultTimer: () => void;
   onSetCustomVaultTimer: (remainingMs: number) => void;
-  // Pre Midnight 2 Min Show Preview Launcher
-  onPreviewMidnightShow?: (startSec: 240 | 180 | 120 | 30) => void;
+  // Pre Midnight Show Preview Launcher (supports 11:55:42 Phase 0 start at 258s)
+  onPreviewMidnightShow?: (startSec: 258 | 240 | 180 | 120 | 30) => void;
   // Remote Modino Live Broadcast props
   broadcastMessage: string;
   broadcastMood: LiveBroadcastMood;
@@ -688,7 +688,7 @@ export function AdminTapliControlsTab({
             <button
               type="button"
               data-testid="admin-preview-full-4min-btn"
-              onClick={() => onPreviewMidnightShow(240)}
+              onClick={() => onPreviewMidnightShow(258)}
               className="inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#F06A98] to-[#D94B7D] px-4 py-2 text-xs font-bold text-white transition-all hover:brightness-110"
             >
               <Play className="h-3.5 w-3.5" aria-hidden="true" />

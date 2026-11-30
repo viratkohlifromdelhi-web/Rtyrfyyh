@@ -6,13 +6,19 @@ import {
   EARLY_MODINO_FLASH_COPY,
   EARLY_MODINO_FLASH_DURATION_MS,
   MODINO_DEBUT_COPY,
+  PHASE_0_FADE_OUT_MS,
+  PHASE_0_INTRO_VIDEO_SRC,
+  PHASE_0_SOUND_PILL_LABEL,
+  PHASE_1_START_REMAINING_SEC,
   PHASE_2_START_ELAPSED_SEC,
   PHASE_B_EYEBROW,
   PRE_MIDNIGHT_STORY_BEATS,
   PRE_MIDNIGHT_WINDOW_SEC,
   type PreMidnightPhase,
   type PreMidnightStartSec,
+  advanceIntroVideoLoop,
   computePreMidnightState,
+  formatIntroCountdownLabel,
   formatPreMidnightPillClock,
   getFinaleSubtitle,
   getPreflightHypeMessage,
@@ -30,7 +36,7 @@ interface PreMidnightShowProps {
   onComplete: () => void;
   /** Owner-only preview mode (?preview_finale=1 or Admin Tapli & Controls launcher). */
   isPreviewMode?: boolean;
-  /** Initial simulated remaining seconds when in preview mode (240, 180, 120, or 30). */
+  /** Initial simulated remaining seconds when in preview mode (258, 240, 180, 120, or 30). */
   previewStartRemainingSec?: PreMidnightStartSec;
   /** Exits preview mode (never shown to Anamika in live midnight mode). */
   onExitPreview?: () => void;
@@ -190,7 +196,7 @@ export function PreMidnightShow({
   targetTimeMs = UNLOCK_TIME_MS,
   onComplete,
   isPreviewMode = false,
-  previewStartRemainingSec = 240,
+  previewStartRemainingSec = PRE_MIDNIGHT_WINDOW_SEC,
   onExitPreview,
 }: PreMidnightShowProps) {
   const [previewAnchor, setPreviewAnchor] = useState<{
@@ -207,6 +213,16 @@ export function PreMidnightShow({
   });
 
   const [isBlooming, setIsBlooming] = useState(false);
+
+  // Phase 0 (11:55:42 -> 11:56:00) 3-loop sequential pre-show intro video state
+  const [introPlayCount, setIntroPlayCount] = useState(1);
+  const [introVideoDone, setIntroVideoDone] = useState(false);
+  const [introFadingOut, setIntroFadingOut] = useState(false);
+  const [introMutedFallback, setIntroMutedFallback] = useState(false);
+  const introPlayCountRef = useRef(1);
+  const introVideoRef = useRef<HTMLVideoElement | null>(null);
+  const introFadeTimerRef = useRef<number | null>(null);
+  const introExitingRef = useRef(false);
 
   // Phase 1 (Pre-Flight Check) interactive state
   const [micStatus, setMicStatus] = useState<'idle' | 'requesting' | 'granted' | 'fallback'>('idle');
@@ -235,6 +251,26 @@ export function PreMidnightShow({
   const farewellTriggeredRef = useRef(false);
   const earlyUnlockTriggeredRef = useRef(false);
 
+  const resetPhase0State = useCallback((shouldRunIntro: boolean) => {
+    if (introFadeTimerRef.current) {
+      window.clearTimeout(introFadeTimerRef.current);
+      introFadeTimerRef.current = null;
+    }
+    introExitingRef.current = !shouldRunIntro;
+    introPlayCountRef.current = 1;
+    setIntroPlayCount(1);
+    setIntroVideoDone(!shouldRunIntro);
+    setIntroFadingOut(false);
+    setIntroMutedFallback(false);
+    if (!shouldRunIntro && introVideoRef.current) {
+      try {
+        introVideoRef.current.pause();
+      } catch {
+        // silent
+      }
+    }
+  }, []);
+
   // Reset preview anchor whenever prop changes
   useEffect(() => {
     if (!isPreviewMode) return;
@@ -244,6 +280,7 @@ export function PreMidnightShow({
       window.clearTimeout(earlyFlashTimerRef.current);
       earlyFlashTimerRef.current = null;
     }
+    resetPhase0State(previewStartRemainingSec > PHASE_1_START_REMAINING_SEC);
     setIsEarlyDebutFlashing(false);
     setModinoStartedAtElapsedSec(null);
     setIsBlooming(false);
@@ -252,7 +289,7 @@ export function PreMidnightShow({
       startedAtMs: Date.now(),
     });
     setRemainingSec(previewStartRemainingSec);
-  }, [isPreviewMode, previewStartRemainingSec]);
+  }, [isPreviewMode, previewStartRemainingSec, resetPhase0State]);
 
   // High-resolution tick loop (120ms) locked to exact remaining wall-clock time
   useEffect(() => {
@@ -287,10 +324,11 @@ export function PreMidnightShow({
     return () => window.clearInterval(timer);
   }, [isPreviewMode, onComplete, previewAnchor, targetTimeMs]);
 
-  // Cleanup early-debut flash timer on unmount
+  // Cleanup timers on unmount
   useEffect(() => {
     return () => {
       if (earlyFlashTimerRef.current) window.clearTimeout(earlyFlashTimerRef.current);
+      if (introFadeTimerRef.current) window.clearTimeout(introFadeTimerRef.current);
     };
   }, []);
 
@@ -302,7 +340,7 @@ export function PreMidnightShow({
   useEffect(() => {
     if (!allPermissionsReady) return;
     if (earlyUnlockTriggeredRef.current) return;
-    if (remainingSecRef.current <= PRE_MIDNIGHT_WINDOW_SEC - PHASE_2_START_ELAPSED_SEC) return;
+    if (remainingSecRef.current <= PHASE_1_START_REMAINING_SEC - PHASE_2_START_ELAPSED_SEC) return;
 
     earlyUnlockTriggeredRef.current = true;
     setIsEarlyDebutFlashing(true);
@@ -319,10 +357,10 @@ export function PreMidnightShow({
     earlyFlashTimerRef.current = window.setTimeout(() => {
       earlyFlashTimerRef.current = null;
       setIsEarlyDebutFlashing(false);
-      const currentRem = Math.max(0, Math.min(PRE_MIDNIGHT_WINDOW_SEC, remainingSecRef.current));
+      const currentRem = Math.max(0, Math.min(PHASE_1_START_REMAINING_SEC, remainingSecRef.current));
       const startElapsed = Math.max(
         0,
-        Math.min(PHASE_2_START_ELAPSED_SEC, PRE_MIDNIGHT_WINDOW_SEC - currentRem),
+        Math.min(PHASE_2_START_ELAPSED_SEC, PHASE_1_START_REMAINING_SEC - currentRem),
       );
       setModinoStartedAtElapsedSec(startElapsed);
     }, EARLY_MODINO_FLASH_DURATION_MS);
@@ -331,11 +369,128 @@ export function PreMidnightShow({
   const showState = useMemo(
     () =>
       computePreMidnightState(remainingSec, {
+        introVideoCompleted: introVideoDone,
         allPermissionsReady: modinoStartedAtElapsedSec !== null,
         modinoStartedAtElapsedSec,
       }),
-    [remainingSec, modinoStartedAtElapsedSec],
+    [remainingSec, introVideoDone, modinoStartedAtElapsedSec],
   );
+
+  // Smooth 350ms Phase 0 exit into Phase 1 (Permissions & 80% Volume Check)
+  const triggerPhase0FadeOut = useCallback(() => {
+    if (introExitingRef.current) return;
+    introExitingRef.current = true;
+    setIntroFadingOut(true);
+
+    if (introFadeTimerRef.current) {
+      window.clearTimeout(introFadeTimerRef.current);
+    }
+    introFadeTimerRef.current = window.setTimeout(() => {
+      introFadeTimerRef.current = null;
+      if (introVideoRef.current) {
+        try {
+          introVideoRef.current.pause();
+        } catch {
+          // silent
+        }
+      }
+      setIntroVideoDone(true);
+      setIntroFadingOut(false);
+    }, PHASE_0_FADE_OUT_MS);
+  }, []);
+
+  // Begin 350ms fade-out right before 11:56:00 PM IST so Phase 1 arrives seamlessly on the dot
+  useEffect(() => {
+    if (showState.phase !== 'intro_video') return;
+    if (remainingSec <= PHASE_1_START_REMAINING_SEC + PHASE_0_FADE_OUT_MS / 1000) {
+      triggerPhase0FadeOut();
+    }
+  }, [remainingSec, showState.phase, triggerPhase0FadeOut]);
+
+  // Start Phase 0 video cleanly: try unmuted autoplay first; if blocked, fallback to muted + floating pill
+  useEffect(() => {
+    if (showState.phase !== 'intro_video') {
+      if (introVideoRef.current) {
+        try {
+          introVideoRef.current.pause();
+        } catch {
+          // silent
+        }
+      }
+      return;
+    }
+
+    const video = introVideoRef.current;
+    if (!video) return;
+    let cancelled = false;
+
+    const startPlayback = async () => {
+      try {
+        video.playsInline = true;
+        video.currentTime = 0;
+        video.muted = false;
+        video.volume = 1;
+        await video.play();
+        if (!cancelled) {
+          setIntroMutedFallback(false);
+        }
+      } catch {
+        if (cancelled) return;
+        try {
+          video.muted = true;
+          setIntroMutedFallback(true);
+          await video.play();
+        } catch {
+          // If media cannot play (e.g., offline miss before precache), countdown still enters Phase 1 at 11:56:00
+        }
+      }
+    };
+
+    void startPlayback();
+    return () => {
+      cancelled = true;
+    };
+  }, [showState.phase, previewAnchor]);
+
+  // Explicit 3-loop sequential handler (1 -> 2 -> 3, never using HTML `loop`)
+  const handleIntroVideoEnded = useCallback(() => {
+    const video = introVideoRef.current;
+    const step = advanceIntroVideoLoop(introPlayCountRef.current);
+    if (step.shouldReplay && remainingSecRef.current > PHASE_1_START_REMAINING_SEC) {
+      introPlayCountRef.current = step.nextPlayCount;
+      setIntroPlayCount(step.nextPlayCount);
+      if (video) {
+        try {
+          video.currentTime = 0;
+          void video.play().catch(() => {});
+        } catch {
+          // silent
+        }
+      }
+      return;
+    }
+    triggerPhase0FadeOut();
+  }, [triggerPhase0FadeOut]);
+
+  // Unmute immediately without restarting video when user taps floating "Tap for Sound 🔊" pill
+  const handleUnmuteIntroVideo = useCallback(() => {
+    const video = introVideoRef.current;
+    soundEngine.unlock();
+    unlockKissAudioContext();
+    try {
+      haptics.tap();
+    } catch {
+      // silent
+    }
+    if (video) {
+      video.muted = false;
+      video.volume = 1;
+      if (video.paused) {
+        void video.play().catch(() => {});
+      }
+    }
+    setIntroMutedFallback(false);
+  }, []);
 
   // Phase transition cues (subtle haptics + full Modino 3.0 entrance burst)
   useEffect(() => {
@@ -551,37 +706,42 @@ export function PreMidnightShow({
 
 
   // Owner preview jump helper
-  const handlePreviewJump = useCallback((targetStartSec: PreMidnightStartSec) => {
-    completedRef.current = false;
-    earlyUnlockTriggeredRef.current = false;
-    if (earlyFlashTimerRef.current) {
-      window.clearTimeout(earlyFlashTimerRef.current);
-      earlyFlashTimerRef.current = null;
-    }
-    setIsEarlyDebutFlashing(false);
-    setModinoStartedAtElapsedSec(null);
-    if (targetStartSec === PRE_MIDNIGHT_WINDOW_SEC) {
-      setMicStatus('idle');
-      setVolumeTested(false);
-      setVolumeConfirmed(false);
-    }
-    setIsBlooming(false);
-    lastBeatIndexRef.current = -1;
-    lastFinaleDigitRef.current = -1;
-    lastPhaseRef.current = null;
-    farewellTriggeredRef.current = false;
-    setPreviewAnchor({
-      startRemainingSec: targetStartSec,
-      startedAtMs: Date.now(),
-    });
-    setRemainingSec(targetStartSec);
-    try {
-      haptics.light();
-    } catch {
-      // silent
-    }
-  }, []);
+  const handlePreviewJump = useCallback(
+    (targetStartSec: PreMidnightStartSec) => {
+      completedRef.current = false;
+      earlyUnlockTriggeredRef.current = false;
+      if (earlyFlashTimerRef.current) {
+        window.clearTimeout(earlyFlashTimerRef.current);
+        earlyFlashTimerRef.current = null;
+      }
+      resetPhase0State(targetStartSec > PHASE_1_START_REMAINING_SEC);
+      setIsEarlyDebutFlashing(false);
+      setModinoStartedAtElapsedSec(null);
+      if (targetStartSec >= PHASE_1_START_REMAINING_SEC) {
+        setMicStatus('idle');
+        setVolumeTested(false);
+        setVolumeConfirmed(false);
+      }
+      setIsBlooming(false);
+      lastBeatIndexRef.current = -1;
+      lastFinaleDigitRef.current = -1;
+      lastPhaseRef.current = null;
+      farewellTriggeredRef.current = false;
+      setPreviewAnchor({
+        startRemainingSec: targetStartSec,
+        startedAtMs: Date.now(),
+      });
+      setRemainingSec(targetStartSec);
+      try {
+        haptics.light();
+      } catch {
+        // silent
+      }
+    },
+    [resetPhase0State],
+  );
 
+  const isPhase0 = showState.phase === 'intro_video';
   const isPhase4 = showState.phase === 'finale30' || showState.phase === 'unlocked';
   const isPhase2 = showState.phase === 'modino_debut';
   const isEarlyModinoDebut =
@@ -589,6 +749,7 @@ export function PreMidnightShow({
   const finaleDigit = showState.displayCountdownDigit;
   const finaleSubtitle = getFinaleSubtitle(finaleDigit);
   const pillClock = formatPreMidnightPillClock(remainingSec);
+  const introCountdownLabel = formatIntroCountdownLabel(showState.introRemainingSec);
   const preflightHype = getPreflightHypeMessage(sparkleChargePct, sparkleTapCount);
   const checklistReady = (micStatus === 'granted' || micStatus === 'fallback') && volumeConfirmed;
 
@@ -598,14 +759,16 @@ export function PreMidnightShow({
       data-phase={showState.phase}
       data-preview={isPreviewMode ? 'true' : 'false'}
       className={`pre-midnight-shell fixed inset-0 z-[10005] flex h-[100dvh] w-full items-center justify-center overflow-hidden overscroll-none select-none transition-colors duration-700 ${
-        isPhase4
-          ? 'pre-midnight-phase-b'
-          : isPhase2
-            ? 'pre-midnight-phase-modino'
-            : 'pre-midnight-phase-a'
+        isPhase0
+          ? 'bg-[#261020]'
+          : isPhase4
+            ? 'pre-midnight-phase-b'
+            : isPhase2
+              ? 'pre-midnight-phase-modino'
+              : 'pre-midnight-phase-a'
       }`}
     >
-      {/* Top 3px rose-gold progress bar (0% -> 100% across the full 4-minute show) */}
+      {/* Top 3px rose-gold progress bar (0% -> 100% across the full show) */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-x-0 top-0 z-30 h-[3px] bg-black/5"
@@ -615,10 +778,10 @@ export function PreMidnightShow({
           className="h-full transition-[width] duration-200 ease-linear"
           style={{
             width: `${showState.progressPct}%`,
-            background: isPhase4
+            background: isPhase4 || isPhase0
               ? 'linear-gradient(90deg, #F5D88B 0%, #E6B85C 50%, #F472B6 100%)'
               : 'linear-gradient(90deg, #D94B7D 0%, #E6B85C 60%, #F5D88B 100%)',
-            boxShadow: isPhase4
+            boxShadow: isPhase4 || isPhase0
               ? '0 0 12px rgba(245, 216, 139, 0.75)'
               : '0 0 10px rgba(217, 75, 125, 0.4)',
           }}
@@ -626,7 +789,7 @@ export function PreMidnightShow({
       </div>
 
       {/* Live top-right countdown pill (Phases 1, 2, and 3) */}
-      {!isPhase4 && (
+      {!isPhase0 && !isPhase4 && (
         <div
           data-testid="pre-midnight-countdown-pill"
           className="fixed right-3 top-3 z-30 inline-flex items-center gap-1.5 rounded-full border border-[#E6B85C]/70 bg-[#FFFDF9]/92 px-3 py-1.5 text-[11.5px] font-bold tabular-nums text-[#7A2D4F] shadow-[0_8px_22px_-10px_rgba(122,45,79,0.28)] backdrop-blur-md sm:right-5 sm:top-4 sm:px-3.5 sm:text-[12.5px]"
@@ -697,6 +860,65 @@ export function PreMidnightShow({
           </span>
         ))}
       </div>
+
+      {/* =====================================================================
+          PHASE 0 (11:55:42 -> 11:56:00): 3-Loop Sequential Pre-Show Video Intro
+          ===================================================================== */}
+      {isPhase0 && (
+        <main
+          data-testid="pre-midnight-phase-intro"
+          data-play-count={introPlayCount}
+          data-fading={introFadingOut ? 'true' : 'false'}
+          className={`relative z-20 flex h-full w-full flex-col items-center justify-center px-3 pt-14 transition-opacity duration-[350ms] ease-out sm:px-5 sm:pt-16 ${
+            isPreviewMode ? 'pb-16' : 'pb-6'
+          } ${introFadingOut ? 'pointer-events-none opacity-0' : 'opacity-100'}`}
+          style={{
+            background:
+              'radial-gradient(circle at 50% 42%, rgba(92, 34, 68, 0.65) 0%, rgba(44, 18, 37, 0.94) 58%, rgba(28, 11, 24, 0.98) 100%)',
+          }}
+        >
+          {/* Subtle top countdown pill toward 11:56 */}
+          <div
+            data-testid="pre-midnight-intro-pill"
+            className="fixed left-1/2 top-3 z-30 -translate-x-1/2 inline-flex items-center gap-1.5 rounded-full border border-[#F5D88B]/55 bg-[#FFFDF9]/90 px-3.5 py-1.5 text-[11.5px] font-bold tabular-nums text-[#7A2D4F] shadow-[0_10px_26px_-10px_rgba(0,0,0,0.45)] backdrop-blur-md sm:top-4 sm:text-[12.5px]"
+          >
+            <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-[#D94B7D]" />
+            <span>{introCountdownLabel}</span>
+          </div>
+
+          {/* Zero-crop 720x1280 (9:16) portrait theatre frame inside 100dvh */}
+          <div
+            data-testid="pre-midnight-intro-frame"
+            className="relative flex aspect-[9/16] max-h-full max-w-[92vw] items-center justify-center overflow-hidden rounded-[24px] border border-[#F5D88B]/45 bg-[#190914] shadow-[0_28px_72px_-16px_rgba(0,0,0,0.68),0_0_42px_rgba(230,184,92,0.18)]"
+            style={{
+              height: 'min(82dvh, calc(92vw * 16 / 9))',
+            }}
+          >
+            <video
+              ref={introVideoRef}
+              data-testid="pre-midnight-intro-video"
+              data-play-count={introPlayCount}
+              src={PHASE_0_INTRO_VIDEO_SRC}
+              playsInline
+              preload="auto"
+              onEnded={handleIntroVideoEnded}
+              className="h-full w-full object-contain"
+            />
+
+            {/* Floating pastel unmute pill if mobile browser blocked unmuted autoplay */}
+            {introMutedFallback && (
+              <button
+                type="button"
+                data-testid="pre-midnight-intro-unmute-btn"
+                onClick={handleUnmuteIntroVideo}
+                className="absolute bottom-4 left-1/2 z-30 -translate-x-1/2 inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full border border-[#F5D88B]/80 bg-gradient-to-r from-[#FFF8FB] to-[#FCE4EE] px-4 py-2 text-[12.5px] font-bold text-[#7A2D4F] shadow-[0_14px_32px_-8px_rgba(0,0,0,0.52)] backdrop-blur-md transition-transform hover:brightness-105 active:scale-95 sm:bottom-5 sm:px-5 sm:py-2.5 sm:text-[13.5px]"
+              >
+                <span>{PHASE_0_SOUND_PILL_LABEL}</span>
+              </button>
+            )}
+          </div>
+        </main>
+      )}
 
       {/* =====================================================================
           PHASE 1 (11:56:00 -> 11:57:00): Midnight Pre Flight Check & Sparkle Charge
@@ -1174,6 +1396,18 @@ export function PreMidnightShow({
           data-testid="pre-midnight-owner-controls"
           className="fixed bottom-3 left-3 z-40 flex flex-wrap items-center gap-1 rounded-full border border-white/25 bg-[#2A0E22]/86 px-2.5 py-1.5 text-[11px] font-semibold text-[#FFEBF3] shadow-lg backdrop-blur-md sm:bottom-4 sm:left-4 sm:gap-1.5 sm:px-3"
         >
+          <button
+            type="button"
+            data-testid="pre-midnight-jump-1155"
+            onClick={() => handlePreviewJump(258)}
+            className={`cursor-pointer rounded-full px-2.5 py-1 transition-colors ${
+              isPhase0
+                ? 'bg-[#E6B85C] font-bold text-[#2D0F24]'
+                : 'bg-white/10 text-[#FFF4F8] hover:bg-white/20'
+            }`}
+          >
+            11:55
+          </button>
           <button
             type="button"
             data-testid="pre-midnight-jump-1156"

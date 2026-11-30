@@ -1,12 +1,13 @@
 /**
  * Pure, framework-agnostic state machine and copy definitions for the
- * Final 4-Minute Pre-Midnight Theatrical Show (11:56:00 PM -> 12:00:00 AM IST).
+ * Pre-Midnight Theatrical Show (11:55:42 PM -> 12:00:00 AM IST).
  *
- * Strictly active ONLY when 0 < remainingSec <= 240:
- *   - Phase 1 (11:56:00 -> 11:57:00, elapsed 0..59s):   Pre-Flight Check & Sparkle Charge
- *   - Phase 2 (11:57:00 -> 11:58:00, elapsed 60..119s): Cinematic Modino Debut & Interactive Playground
- *   - Phase 3 (11:58:00 -> 11:59:30, elapsed 120..209s): Classic 6-Beat Morgan Introduction & Making-Of Story
- *   - Phase 4 (11:59:30 -> 12:00:00, elapsed 210..240s): Heroic 30-Second Countdown -> Stage 2 Intro Video
+ * Strictly active ONLY when 0 < remainingSec <= 258:
+ *   - Phase 0 (11:55:42 -> 11:56:00, remaining 258..241s): 3-Loop Pre-Show Video Intro (`/Video-78055.mp4`)
+ *   - Phase 1 (11:56:00 -> 11:57:00, remaining 240..181s): Pre-Flight Check & Sparkle Charge
+ *   - Phase 2 (11:57:00 -> 11:58:00, remaining 180..121s): Cinematic Modino Debut & Interactive Playground
+ *   - Phase 3 (11:58:00 -> 11:59:30, remaining 120..31s):  Classic 6-Beat Morgan Introduction & Making-Of Story
+ *   - Phase 4 (11:59:30 -> 12:00:00, remaining 30..0s):    Heroic 30-Second Countdown -> Stage 2 Intro Video
  *
  * At and after 12:00:00 AM IST (remainingSec <= 0), the show NEVER triggers —
  * the app skips directly to Stage 2 (Intro Video).
@@ -14,7 +15,14 @@
  * ZERO-DASH RULE: Every user-facing string exported here contains zero dashes (-, –, —).
  */
 
-export const PRE_MIDNIGHT_WINDOW_SEC = 240;
+export const PHASE_0_INTRO_VIDEO_SEC = 18; // 11:55:42 -> 11:56:00 IST
+export const PHASE_0_INTRO_VIDEO_SRC = '/Video-78055.mp4';
+export const PHASE_0_INTRO_VIDEO_LOOPS = 3;
+export const PHASE_0_FADE_OUT_MS = 350;
+export const PHASE_0_SOUND_PILL_LABEL = 'Tap for Sound 🔊';
+
+export const PHASE_1_START_REMAINING_SEC = 240; // 11:56:00 PM IST
+export const PRE_MIDNIGHT_WINDOW_SEC = 258 as const; // PHASE_1_START_REMAINING_SEC (240) + PHASE_0_INTRO_VIDEO_SEC (18) = 11:55:42 PM IST
 export const PHASE_1_PREFLIGHT_SEC = 60;
 export const PHASE_2_MODINO_SEC = 60;
 export const PHASE_3_STORY_SEC = 90;
@@ -24,9 +32,9 @@ export const PHASE_4_FINALE_SEC = 30;
 export const PHASE_A_DURATION_SEC = PHASE_3_STORY_SEC;
 export const PHASE_B_DURATION_SEC = PHASE_4_FINALE_SEC;
 
-export const PHASE_2_START_ELAPSED_SEC = PHASE_1_PREFLIGHT_SEC; // 60
-export const PHASE_3_START_ELAPSED_SEC = PHASE_1_PREFLIGHT_SEC + PHASE_2_MODINO_SEC; // 120
-export const PHASE_4_START_ELAPSED_SEC = PHASE_3_START_ELAPSED_SEC + PHASE_3_STORY_SEC; // 210
+export const PHASE_2_START_ELAPSED_SEC = PHASE_1_PREFLIGHT_SEC; // 60 (11:57:00)
+export const PHASE_3_START_ELAPSED_SEC = PHASE_1_PREFLIGHT_SEC + PHASE_2_MODINO_SEC; // 120 (11:58:00)
+export const PHASE_4_START_ELAPSED_SEC = PHASE_3_START_ELAPSED_SEC + PHASE_3_STORY_SEC; // 210 (11:59:30)
 
 export const MODINO_ENTRANCE_DURATION_SEC = 12;
 export const MODINO_FAREWELL_START_OFFSET_SEC = 55; // 11:57:55 (standard 60s Phase 2)
@@ -35,10 +43,11 @@ export const EARLY_MODINO_FLASH_DURATION_MS = 750;
 export const EARLY_MODINO_FLASH_COPY = 'All Set! Someone Cute Arrived Early ✨';
 export const EARLY_MODINO_EYEBROW = 'EARLY VIP ARRIVAL · SPECIAL GUEST';
 
-export type PreMidnightStartSec = 240 | 180 | 120 | 30;
+export type PreMidnightStartSec = 258 | 240 | 180 | 120 | 30;
 
 export type PreMidnightPhase =
   | 'normal'
+  | 'intro_video'
   | 'preflight'
   | 'modino_debut'
   | 'story'
@@ -201,9 +210,41 @@ export function formatPreMidnightPillClock(remainingSec: number): string {
   return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 }
 
+/**
+ * Formats the subtle Phase 0 top countdown pill toward 11:56:00 (strictly zero dashes).
+ */
+export function formatIntroCountdownLabel(introRemainingSec: number): string {
+  const secs = Math.max(1, Math.ceil(introRemainingSec));
+  return `Starting in ${secs}s ✨`;
+}
+
+/**
+ * Explicit 3-loop sequential progression helper for Phase 0 `/Video-78055.mp4` (`1 -> 2 -> 3`).
+ */
+export function advanceIntroVideoLoop(
+  currentPlayCount: number,
+  maxLoops: number = PHASE_0_INTRO_VIDEO_LOOPS,
+): { nextPlayCount: number; shouldReplay: boolean; completed: boolean } {
+  if (currentPlayCount < maxLoops) {
+    return {
+      nextPlayCount: currentPlayCount + 1,
+      shouldReplay: true,
+      completed: false,
+    };
+  }
+  return {
+    nextPlayCount: currentPlayCount,
+    shouldReplay: false,
+    completed: true,
+  };
+}
+
 export interface PreMidnightState {
   phase: PreMidnightPhase;
   remainingSec: number;
+  /** Seconds remaining in Phase 0 until 11:56:00 PM IST (18 down to 0). */
+  introRemainingSec: number;
+  /** Main 4-minute show elapsed seconds anchored at 11:56:00 PM IST (0..240). */
   elapsedSec: number;
   progressPct: number;
   /** Phase 2 sub-stage (null outside Phase 2). */
@@ -218,10 +259,12 @@ export interface PreMidnightState {
 }
 
 export interface PreMidnightStateOptions {
+  /** True once Phase 0 finishes its 3 sequential video loops early (before 11:56:00). */
+  introVideoCompleted?: boolean;
   /** True once both micReady (micStatus === 'granted') and volumeConfirmed are completed. */
   allPermissionsReady?: boolean;
   /**
-   * Show-elapsed second (0..60) when Phase 2 (Modino Debut) began
+   * Main-show elapsed second (0..60 from 11:56:00) when Phase 2 (Modino Debut) began
    * (e.g., 22 if permissions completed at 11:56:22, or 60 if auto-advanced at 11:57:00).
    */
   modinoStartedAtElapsedSec?: number | null;
@@ -231,9 +274,11 @@ export interface PreMidnightStateOptions {
  * Computes the deterministic Pre-Midnight Show state from remaining seconds until
  * 12:00:00 AM IST on 03 Dec 2026.
  *
- * Supports mid-show joining cleanly at any exact second (e.g. 210s, 145s, 72s, 12s)
- * and early Phase 1 -> Phase 2 Modino debut when permissions complete before 11:57:00,
- * while strictly locking Phase 3 (11:58:00) and Phase 4 (11:59:30 -> 12:00:00) to IST time.
+ * - Phase 0 (11:55:42 -> 11:56:00, remainingSec > 240): 3-loop pre-show video intro
+ * - Phase 1 (11:56:00 -> 11:57:00, remainingSec 240..181): Permissions & 80% Volume Check
+ * - Phase 2 (11:57:00 -> 11:58:00, remainingSec 180..121): Modino 3.0 Debut & Playground
+ * - Phase 3 (11:58:00 -> 11:59:30, remainingSec 120..31): Classic 6-Beat Morgan Story
+ * - Phase 4 (11:59:30 -> 12:00:00, remainingSec 30..0): Heroic 30s Countdown -> Stage 2 Intro Video
  */
 export function computePreMidnightState(
   remainingSec: number,
@@ -243,7 +288,8 @@ export function computePreMidnightState(
     return {
       phase: 'unlocked',
       remainingSec: 0,
-      elapsedSec: PRE_MIDNIGHT_WINDOW_SEC,
+      introRemainingSec: 0,
+      elapsedSec: PHASE_1_START_REMAINING_SEC,
       progressPct: 100,
       modinoSubStage: null,
       beatIndex: -1,
@@ -258,6 +304,7 @@ export function computePreMidnightState(
     return {
       phase: 'normal',
       remainingSec,
+      introRemainingSec: PHASE_0_INTRO_VIDEO_SEC,
       elapsedSec: 0,
       progressPct: 0,
       modinoSubStage: null,
@@ -270,18 +317,40 @@ export function computePreMidnightState(
   }
 
   const clampedRemaining = Math.max(0, Math.min(PRE_MIDNIGHT_WINDOW_SEC, remainingSec));
-  const elapsedSec = Math.max(
+  const introRemainingSec = Math.max(0, clampedRemaining - PHASE_1_START_REMAINING_SEC);
+  const totalElapsedSec = Math.max(
     0,
     Math.min(PRE_MIDNIGHT_WINDOW_SEC, PRE_MIDNIGHT_WINDOW_SEC - clampedRemaining),
   );
+  const elapsedSec = Math.max(
+    0,
+    Math.min(PHASE_1_START_REMAINING_SEC, PHASE_1_START_REMAINING_SEC - clampedRemaining),
+  );
   const progressPct = Math.max(
     0,
-    Math.min(100, Number(((elapsedSec / PRE_MIDNIGHT_WINDOW_SEC) * 100).toFixed(2))),
+    Math.min(100, Number(((totalElapsedSec / PRE_MIDNIGHT_WINDOW_SEC) * 100).toFixed(2))),
   );
   const displayCountdownDigit = Math.max(
     1,
     Math.min(PRE_MIDNIGHT_WINDOW_SEC, Math.ceil(clampedRemaining)),
   );
+
+  // Phase 0: Pre-Show 3-Loop Video Intro (11:55:42 -> 11:56:00 IST, remainingSec > 240)
+  if (clampedRemaining > PHASE_1_START_REMAINING_SEC && !options?.introVideoCompleted) {
+    return {
+      phase: 'intro_video',
+      remainingSec: clampedRemaining,
+      introRemainingSec,
+      elapsedSec: 0,
+      progressPct,
+      modinoSubStage: null,
+      beatIndex: -1,
+      beat: null,
+      displayCountdownDigit,
+      isFinalTenSeconds: false,
+      isFinalFiveSeconds: false,
+    };
+  }
 
   // Phase 4: Heroic 30-second countdown (remainingSec <= 30, elapsedSec >= 210)
   if (clampedRemaining <= PHASE_4_FINALE_SEC) {
@@ -289,6 +358,7 @@ export function computePreMidnightState(
     return {
       phase: 'finale30',
       remainingSec: clampedRemaining,
+      introRemainingSec: 0,
       elapsedSec,
       progressPct,
       modinoSubStage: null,
@@ -313,6 +383,7 @@ export function computePreMidnightState(
       return {
         phase: 'preflight',
         remainingSec: clampedRemaining,
+        introRemainingSec,
         elapsedSec,
         progressPct,
         modinoSubStage: null,
@@ -346,6 +417,7 @@ export function computePreMidnightState(
     return {
       phase: 'modino_debut',
       remainingSec: clampedRemaining,
+      introRemainingSec: 0,
       elapsedSec,
       progressPct,
       modinoSubStage,
@@ -371,6 +443,7 @@ export function computePreMidnightState(
   return {
     phase: 'story',
     remainingSec: clampedRemaining,
+    introRemainingSec: 0,
     elapsedSec,
     progressPct,
     modinoSubStage: null,
@@ -384,7 +457,7 @@ export function computePreMidnightState(
 
 /**
  * Parses URL query `?preview_finale=...` so the owner can test any phase of the
- * 4-Minute Pre-Midnight Show immediately (combinable with `?preview_pad=1`).
+ * Pre-Midnight Show immediately (defaulting to 11:55:42 Phase 0 intro video).
  */
 export function parsePreviewFinaleParam(
   search: string,
@@ -403,15 +476,18 @@ export function parsePreviewFinaleParam(
     if (normalized === '180' || normalized === 'modino' || normalized === '1157') {
       return { startRemainingSec: 180 };
     }
+    if (normalized === '240' || normalized === 'preflight' || normalized === '1156') {
+      return { startRemainingSec: 240 };
+    }
     if (
       normalized === '1' ||
       normalized === 'true' ||
       normalized === 'full' ||
-      normalized === '240' ||
-      normalized === 'preflight' ||
-      normalized === '1156'
+      normalized === '258' ||
+      normalized === 'intro' ||
+      normalized === '1155'
     ) {
-      return { startRemainingSec: 240 };
+      return { startRemainingSec: 258 };
     }
     return null;
   } catch {

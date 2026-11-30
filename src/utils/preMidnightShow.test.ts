@@ -5,22 +5,35 @@ import {
   EARLY_MODINO_FLASH_COPY,
   EARLY_MODINO_FLASH_DURATION_MS,
   MODINO_DEBUT_COPY,
+  PHASE_0_FADE_OUT_MS,
+  PHASE_0_INTRO_VIDEO_LOOPS,
+  PHASE_0_INTRO_VIDEO_SEC,
+  PHASE_0_INTRO_VIDEO_SRC,
+  PHASE_0_SOUND_PILL_LABEL,
+  PHASE_1_START_REMAINING_SEC,
   PHASE_B_EYEBROW,
   PREFLIGHT_HYPE_MESSAGES,
   PRE_MIDNIGHT_STORY_BEATS,
   PRE_MIDNIGHT_WINDOW_SEC,
+  advanceIntroVideoLoop,
   computePreMidnightState,
+  formatIntroCountdownLabel,
   formatPreMidnightPillClock,
   getFinaleSubtitle,
   getPreflightHypeMessage,
   parsePreviewFinaleParam,
 } from './preMidnightShow';
 
-test('computePreMidnightState enforces strict 4-minute window (11:56 PM -> 12:00 AM IST)', () => {
-  assert.equal(PRE_MIDNIGHT_WINDOW_SEC, 240);
+test('computePreMidnightState enforces strict 11:55:42 PM -> 12:00:00 AM IST window (258s)', () => {
+  assert.equal(PHASE_0_INTRO_VIDEO_SEC, 18);
+  assert.equal(PHASE_1_START_REMAINING_SEC, 240);
+  assert.equal(PRE_MIDNIGHT_WINDOW_SEC, 258);
+  assert.equal(PHASE_0_INTRO_VIDEO_SRC, '/Video-78055.mp4');
+  assert.equal(PHASE_0_INTRO_VIDEO_LOOPS, 3);
+  assert.equal(PHASE_0_FADE_OUT_MS, 350);
 
-  // Above 240s: normal MidnightLockOverlay
-  const above = computePreMidnightState(241);
+  // Above 258s: normal MidnightLockOverlay
+  const above = computePreMidnightState(259);
   assert.equal(above.phase, 'normal');
   assert.equal(above.beat, null);
 
@@ -30,11 +43,38 @@ test('computePreMidnightState enforces strict 4-minute window (11:56 PM -> 12:00
   assert.equal(computePreMidnightState(-3600).phase, 'unlocked');
 });
 
-test('Phase 1 (preflight) runs from 11:56:00 to 11:57:00 (240s -> 181s)', () => {
+test('Phase 0 (intro_video) runs from 11:55:42 to 11:56:00 (258s -> 241s) and transitions cleanly into Phase 1 at 240s', () => {
+  const start = computePreMidnightState(258);
+  assert.equal(start.phase, 'intro_video');
+  assert.equal(start.introRemainingSec, 18);
+  assert.equal(start.progressPct, 0);
+  assert.equal(start.beat, null);
+  assert.equal(formatIntroCountdownLabel(start.introRemainingSec), 'Starting in 18s ✨');
+
+  const mid = computePreMidnightState(249.4);
+  assert.equal(mid.phase, 'intro_video');
+  assert.equal(formatIntroCountdownLabel(mid.introRemainingSec), 'Starting in 10s ✨');
+
+  const lastSec = computePreMidnightState(241);
+  assert.equal(lastSec.phase, 'intro_video');
+  assert.equal(lastSec.introRemainingSec, 1);
+
+  // Early transition when 3 sequential loops finish right before 11:56:00 (e.g. 240.7s)
+  const earlyLoopDone = computePreMidnightState(240.7, { introVideoCompleted: true });
+  assert.equal(earlyLoopDone.phase, 'preflight');
+  assert.equal(earlyLoopDone.elapsedSec, 0);
+
+  // Explicit 3-loop sequential progression helper (1 -> 2 -> 3 -> completed)
+  assert.deepEqual(advanceIntroVideoLoop(1), { nextPlayCount: 2, shouldReplay: true, completed: false });
+  assert.deepEqual(advanceIntroVideoLoop(2), { nextPlayCount: 3, shouldReplay: true, completed: false });
+  assert.deepEqual(advanceIntroVideoLoop(3), { nextPlayCount: 3, shouldReplay: false, completed: true });
+});
+
+test('Phase 1 (preflight) runs from 11:56:00 to 11:57:00 (240s -> 181s) locked to IST', () => {
   const start = computePreMidnightState(240);
   assert.equal(start.phase, 'preflight');
   assert.equal(start.elapsedSec, 0);
-  assert.equal(start.progressPct, 0);
+  assert.equal(start.introRemainingSec, 0);
   assert.equal(start.modinoSubStage, null);
   assert.equal(start.beat, null);
 
@@ -213,10 +253,13 @@ test('formatPreMidnightPillClock and getPreflightHypeMessage produce clean outpu
   );
 });
 
-test('parsePreviewFinaleParam supports all 4 phases and ignores invalid params', () => {
-  assert.deepEqual(parsePreviewFinaleParam('?preview_finale=1'), { startRemainingSec: 240 });
+test('parsePreviewFinaleParam defaults ?preview_finale=1 to 258s (11:55:42) and supports all phases', () => {
+  assert.deepEqual(parsePreviewFinaleParam('?preview_finale=1'), { startRemainingSec: 258 });
+  assert.deepEqual(parsePreviewFinaleParam('?preview_finale=258'), { startRemainingSec: 258 });
+  assert.deepEqual(parsePreviewFinaleParam('?preview_finale=full'), { startRemainingSec: 258 });
+  assert.deepEqual(parsePreviewFinaleParam('?preview_finale=1155'), { startRemainingSec: 258 });
   assert.deepEqual(parsePreviewFinaleParam('?preview_finale=240'), { startRemainingSec: 240 });
-  assert.deepEqual(parsePreviewFinaleParam('?preview_finale=full'), { startRemainingSec: 240 });
+  assert.deepEqual(parsePreviewFinaleParam('?preview_finale=1156'), { startRemainingSec: 240 });
   assert.deepEqual(parsePreviewFinaleParam('?preview_pad=1&preview_finale=180'), {
     startRemainingSec: 180,
   });
@@ -231,6 +274,12 @@ test('parsePreviewFinaleParam supports all 4 phases and ignores invalid params',
 
 test('all user-facing Pre-Midnight copy obeys strict zero-dash rule', () => {
   const dashPattern = /[-–—]/;
+
+  assert.equal(dashPattern.test(PHASE_0_SOUND_PILL_LABEL), false);
+  for (const sec of [18, 14, 5, 1]) {
+    const label = formatIntroCountdownLabel(sec);
+    assert.equal(dashPattern.test(label), false, `Found dash in intro countdown pill: ${label}`);
+  }
 
   for (const msg of PREFLIGHT_HYPE_MESSAGES) {
     assert.equal(dashPattern.test(msg), false, `Found dash in preflight hype: ${msg}`);
