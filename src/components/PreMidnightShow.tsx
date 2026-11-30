@@ -487,7 +487,7 @@ export function PreMidnightShow({
           <div className="relative z-10 flex flex-col items-center justify-center">
             <p
               data-testid="premidnight-finale-eyebrow"
-              className="rounded-full border border-[#F3C969]/45 bg-[#2A0E22]/65 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.22em] text-[#F7DDA0] backdrop-blur-sm sm:text-xs"
+              className="whitespace-nowrap rounded-full border border-[#F3C969]/45 bg-[#2A0E22]/65 px-3.5 py-1.5 text-[9.5px] font-bold uppercase tracking-[0.16em] text-[#F7DDA0] backdrop-blur-sm sm:px-4 sm:text-xs sm:tracking-[0.22em]"
             >
               {PHASE_B_EYEBROW}
             </p>
