@@ -151,6 +151,7 @@ export default defineConfig(() => {
               mediaAssets: [
                 '/origin-kiss-track.mp3',
                 '/Milky%20-%20Just%20The%20Way%20You%20Are%20(Official%20Audio).mp3',
+                '/She%20&%20Him%20-%20I%20Thought%20I%20Saw%20Your%20Face%20Today%20(1).mp3',
                 'https://res.cloudinary.com/yloczgpk/video/upload/Sabrina_Carpenter_Kissing_Screen_Wallpaper_4K_HD.mp4',
               ],
             };
@@ -237,6 +238,7 @@ export default defineConfig(() => {
             mediaAssets: [
               '/origin-kiss-track.mp3',
               '/Milky%20-%20Just%20The%20Way%20You%20Are%20(Official%20Audio).mp3',
+              '/She%20&%20Him%20-%20I%20Thought%20I%20Saw%20Your%20Face%20Today%20(1).mp3',
               'https://res.cloudinary.com/yloczgpk/video/upload/Sabrina_Carpenter_Kissing_Screen_Wallpaper_4K_HD.mp4',
             ],
           };

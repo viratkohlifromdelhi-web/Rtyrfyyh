@@ -19,7 +19,7 @@ import { isInsightsQuery } from './utils/analyticsCore';
 import { haptics } from './utils/haptics';
 import type { OneTimeSummaryGiftData } from './utils/infinityVault';
 import { shouldShowMidnightLock } from './utils/midnightLock';
-import { bgMusicPlayer } from './utils/musicSynth';
+import { DEFAULT_BGM_MODE, bgMusicPlayer, type BgmPlaybackMode } from './utils/musicSynth';
 import {
   MAIN_PREMOUNT_BREATHER_MS,
   STAGE3_TO_MAIN_TIMING,
@@ -226,6 +226,7 @@ function BirthdayWebsiteShell() {
   const [isKeepsakeModalOpen, setIsKeepsakeModalOpen] = useState(false);
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [bgmMode, setBgmMode] = useState<BgmPlaybackMode>(DEFAULT_BGM_MODE);
   const [sfxEnabled, setSfxEnabled] = useState(() => soundEngine.isEnabled());
   const [isBirthdayTruce, setIsBirthdayTruce] = useState(false);
   const [friendOverride, setFriendOverride] = useState(true);
@@ -266,6 +267,7 @@ function BirthdayWebsiteShell() {
     const unsubMusic = bgMusicPlayer.subscribe((snap) => {
       setIsPlaying(snap.isPlaying);
       setShowMusicHint(snap.showMusicHint);
+      setBgmMode(snap.bgmMode);
     });
     const unsubscribeSfx = soundEngine.subscribe(setSfxEnabled);
     return () => {
@@ -431,6 +433,18 @@ function BirthdayWebsiteShell() {
       void bgMusicPlayer.playManual();
     }
   }, [isPlaying]);
+
+  const handleToggleBgmMode = useCallback(() => {
+    haptics.tap();
+    const nextMode = bgMusicPlayer.toggleBgmMode();
+    soundEngine.playBubbleClick(nextMode === 'remix' ? 1.12 : 0.96);
+    emitModinoEvent(nextMode === 'remix' ? 'cute' : 'interaction_hype', {
+      source: 'bgm-mode-toggle',
+    });
+    trackEvent('bgm_mode_toggled', nextMode === 'remix' ? 'Remix Mode' : 'Classic Mode', {
+      mode: nextMode,
+    });
+  }, []);
 
   const handleBurstConfetti = useCallback((originX?: number, originY?: number) => {
     confettiRef.current?.pop(originX, originY, 56);
@@ -920,6 +934,8 @@ function BirthdayWebsiteShell() {
         <TopBar
           isPlaying={isPlaying}
           onToggleMusic={handleToggleMusic}
+          bgmMode={bgmMode}
+          onToggleBgmMode={handleToggleBgmMode}
           sfxEnabled={sfxEnabled}
           onToggleSfx={handleToggleSfx}
           showMusicHint={showMusicHint}

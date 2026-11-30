@@ -11,9 +11,13 @@ import {
 import { emitModinoEvent } from '../utils/modinoBus';
 import { soundEngine } from '../utils/soundEngine';
 
+import type { BgmPlaybackMode } from '../utils/musicSynth';
+
 interface TopBarProps {
   isPlaying: boolean;
   onToggleMusic: () => void;
+  bgmMode: BgmPlaybackMode;
+  onToggleBgmMode: () => void;
   sfxEnabled: boolean;
   onToggleSfx: () => void;
   showMusicHint?: boolean;
@@ -23,6 +27,8 @@ interface TopBarProps {
 export function TopBar({
   isPlaying,
   onToggleMusic,
+  bgmMode,
+  onToggleBgmMode,
   sfxEnabled,
   onToggleSfx,
   showMusicHint = false,
@@ -118,14 +124,14 @@ export function TopBar({
           paddingTop: 'var(--safe-top)',
         }}
       >
-        <div className="mx-auto flex h-full w-full max-w-[var(--header-max)] lg:max-w-6xl items-center justify-between gap-3 px-4 py-2 sm:gap-6 sm:px-6 lg:px-8">
+        <div className="mx-auto flex h-full w-full max-w-[var(--header-max)] lg:max-w-6xl items-center justify-between gap-1.5 px-2.5 py-2 sm:gap-6 sm:px-6 lg:px-8">
           {/* Zone 1: Single-line Brand wordmark */}
           <button
             type="button"
             data-testid="header-brand-btn"
             onClick={handleBrandTap}
             className="font-display border-0 bg-transparent p-0 text-left font-semibold italic tracking-tight text-[#3A1233] whitespace-nowrap shrink-0 cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D94B7D]"
-            style={{ fontSize: 'clamp(18px, 2.5vw, 25px)' }}
+            style={{ fontSize: 'clamp(15.5px, 2.5vw, 25px)' }}
           >
             Anamika&rsquo;s 17th
           </button>
@@ -172,8 +178,8 @@ export function TopBar({
             </a>
           </nav>
 
-          {/* Zone 3: Compact Aligned SFX Toggle + Frosted Rose Blush Music Player Pill */}
-          <div className="flex items-center gap-2 shrink-0">
+          {/* Zone 3: Compact Aligned SFX Toggle + Tiny BGM Mode Pill + Frosted Rose Blush Music Player Pill */}
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <button
               type="button"
               data-testid="sfx-toggle-btn"
@@ -194,11 +200,43 @@ export function TopBar({
 
             <button
               type="button"
+              data-testid="bgm-mode-toggle-btn"
+              data-bgm-mode={bgmMode}
+              onClick={onToggleBgmMode}
+              aria-pressed={bgmMode === 'remix'}
+              aria-label={
+                bgmMode === 'remix'
+                  ? 'Switch music to Classic Milky mode'
+                  : 'Switch music to Remix mode'
+              }
+              title={
+                bgmMode === 'remix'
+                  ? 'Remix mode active: alternating Milky and She & Him'
+                  : 'Classic mode active: Milky on loop'
+              }
+              className={`inline-flex h-[28px] sm:h-[32px] !min-h-0 items-center justify-center rounded-full px-2 sm:px-2.5 text-[10.5px] sm:text-[11.5px] font-semibold leading-none tracking-tight whitespace-nowrap shrink-0 cursor-pointer transition-all duration-200 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D94B7D] ${
+                bgmMode === 'remix'
+                  ? 'border border-[#D34477] bg-gradient-to-br from-[#DF5586] to-[#BE3264] text-[#FFFDF8] shadow-[0_3px_10px_rgba(206,59,110,0.24)] hover:brightness-[1.03]'
+                  : 'border border-[#EED5E0] bg-[#FFF8FB]/95 text-[#7A4A63] shadow-[0_2px_6px_rgba(143,31,75,0.06)] hover:border-[#E6BED0] hover:bg-[#FFF0F6] hover:text-[#6B254A]'
+              }`}
+            >
+              {bgmMode === 'remix' ? (
+                <>
+                  <span className="min-[420px]:hidden">Mix ✨</span>
+                  <span className="hidden min-[420px]:inline">Remix ✨</span>
+                </>
+              ) : (
+                'Classic'
+              )}
+            </button>
+
+            <button
+              type="button"
               data-testid="music-toggle-btn"
               onClick={onToggleMusic}
               aria-pressed={isPlaying}
               aria-label={isPlaying ? 'Pause birthday tune' : 'Play birthday tune'}
-              className={`topbar-now-playing-pill relative inline-flex items-center gap-2 rounded-full text-xs sm:text-[13px] font-semibold transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D94B7D] ${
+              className={`topbar-now-playing-pill relative inline-flex items-center gap-1.5 sm:gap-2 rounded-full max-sm:!px-2.5 text-[11px] sm:text-[13px] font-semibold transition-all duration-200 whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D94B7D] ${
                 isPlaying
                   ? 'topbar-now-playing-pill--playing'
                   : showMusicHint
