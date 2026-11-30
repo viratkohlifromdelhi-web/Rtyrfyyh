@@ -370,6 +370,29 @@ service cloud.firestore {
         && data.updatedAtMs < 4102444800000;
     }
 
+    function isValidVoiceNoteSync(data) {
+      return data.keys().hasAll(['deletedNoteIds', 'clearedBeforeMs', 'updatedAt', 'updatedAtMs'])
+        && data.keys().hasOnly(['deletedNoteIds', 'clearedBeforeMs', 'updatedAt', 'updatedAtMs'])
+        && data.deletedNoteIds is list
+        && data.deletedNoteIds.size() <= 100
+        && (
+          data.deletedNoteIds.size() == 0
+          || (
+            data.deletedNoteIds[0] is string
+            && data.deletedNoteIds[0].size() >= 4
+            && data.deletedNoteIds[0].size() <= 128
+          )
+        )
+        && data.clearedBeforeMs is int
+        && data.clearedBeforeMs >= 0
+        && data.clearedBeforeMs < 4102444800000
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time
+        && data.updatedAtMs is int
+        && data.updatedAtMs > 1700000000000
+        && data.updatedAtMs < 4102444800000;
+    }
+
     match /site_config/{docId} {
       allow get: if isValidId(docId)
         && (
@@ -377,6 +400,7 @@ service cloud.firestore {
           || docId == 'tapli_counter'
           || docId == 'live_broadcast'
           || docId == 'vault_claim_timer'
+          || docId == 'voice_note_sync'
         );
       allow list: if false;
       allow create: if isValidId(docId)
@@ -397,6 +421,7 @@ service cloud.firestore {
               || (isOwner() && isValidVaultClaimTimerOwnerWrite(incoming()))
             )
           )
+          || (docId == 'voice_note_sync' && isOwner() && isValidVoiceNoteSync(incoming()))
         );
       allow update: if isValidId(docId)
         && (
@@ -435,9 +460,21 @@ service cloud.firestore {
               'claimStartedAtMs', 'unlockAtMs', 'updatedAt', 'updatedAtMs'
             ])
           )
+          || (
+            docId == 'voice_note_sync'
+            && isOwner()
+            && isValidVoiceNoteSync(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'deletedNoteIds', 'clearedBeforeMs', 'updatedAt', 'updatedAtMs'
+            ])
+          )
         );
       allow delete: if isValidId(docId)
-        && (docId == 'live_broadcast' || docId == 'vault_claim_timer')
+        && (
+          docId == 'live_broadcast'
+          || docId == 'vault_claim_timer'
+          || docId == 'voice_note_sync'
+        )
         && isOwner();
     }
 

@@ -20,12 +20,13 @@ import {
   pauseBgmForVoiceActivity,
   resumeBgmAfterVoiceActivity,
 } from '../utils/musicSynth';
-import { enqueueOfflineVoiceNote } from '../utils/offlineQueue';
+import { enqueueOfflineVoiceNote, listPendingOfflineWrites } from '../utils/offlineQueue';
 import { setPwaUpdateBusy } from '../utils/offlinePrecache';
 import { isNetworkOrOfflineError } from '../utils/offlineSyncCore';
 import { playUiSfx } from '../utils/uiSoundEngine';
 import {
   VOICE_NOTE_AUDIO_BITRATE,
+  VOICE_NOTE_LOCAL_RECEIPTS_KEY,
   VOICE_NOTE_MAX_TITLE_LEN,
   VOICE_NOTE_STUDIO_AUDIO_CONSTRAINTS,
   appendLocalSentVoiceNote,
@@ -36,8 +37,11 @@ import {
   formatVoiceNoteISTTimestamp,
   pickBestSupportedAudioMimeType,
   readLocalSentVoiceNotes,
+  reconcileLocalSentVoiceNotes,
   sanitizeVoiceNoteTitle,
+  subscribeToVoiceNoteSync,
   uploadVoiceNoteToFirestore,
+  writeLocalSentVoiceNotes,
   type LocalSentVoiceNoteReceipt,
 } from '../utils/voiceNoteService';
 
@@ -114,6 +118,80 @@ export function DeveloperVoiceNoteSection() {
       setPwaUpdateBusy('voice_note_recording', false);
     };
   }, [phase]);
+
+  // Real-time two-way sync: when Admin deletes a voice note in ?insights=9876,
+  // immediately prune it from sentHistory & localStorage (protecting offline outbox items).
+  useEffect(() => {
+    let active = true;
+
+    const applyReconciliation = async (
+      deletedNoteIds: string[],
+      clearedBeforeMs: number,
+    ) => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+      const pendingOfflineIds = new Set<string>();
+      try {
+        const queued = await listPendingOfflineWrites();
+        for (const item of queued) {
+          if (item.kind === 'voice_note' && item.payload?.noteId) {
+            pendingOfflineIds.add(item.payload.noteId);
+          }
+        }
+      } catch {
+        // Proceed safely if IndexedDB is unavailable
+      }
+      if (!active) return;
+
+      const currentReceipts = readLocalSentVoiceNotes();
+      const { nextReceipts, removedNoteIds, changed } = reconcileLocalSentVoiceNotes(
+        currentReceipts,
+        { deletedNoteIds, clearedBeforeMs },
+        pendingOfflineIds,
+      );
+
+      if (changed) {
+        writeLocalSentVoiceNotes(nextReceipts);
+        setSentHistory(nextReceipts);
+        const removedSet = new Set(removedNoteIds);
+        setDeliveredReceipt((curr) => {
+          if (curr && removedSet.has(curr.noteId)) {
+            setPhase((p) => (p === 'delivered' ? 'idle' : p));
+            setDeliveredQueuedOffline(false);
+            return null;
+          }
+          return curr;
+        });
+      }
+    };
+
+    const unsubSync = subscribeToVoiceNoteSync((syncState) => {
+      if (!active) return;
+      void applyReconciliation(syncState.deletedNoteIds, syncState.clearedBeforeMs);
+    });
+
+    const handleStorageSync = (event: StorageEvent) => {
+      if (event.key !== VOICE_NOTE_LOCAL_RECEIPTS_KEY) return;
+      const latest = readLocalSentVoiceNotes();
+      setSentHistory(latest);
+      const validIds = new Set(latest.map((item) => item.noteId));
+      setDeliveredReceipt((curr) => {
+        if (curr && !validIds.has(curr.noteId)) {
+          setPhase((p) => (p === 'delivered' ? 'idle' : p));
+          setDeliveredQueuedOffline(false);
+          return null;
+        }
+        return curr;
+      });
+    };
+
+    window.addEventListener('storage', handleStorageSync);
+    return () => {
+      active = false;
+      window.removeEventListener('storage', handleStorageSync);
+      unsubSync();
+    };
+  }, []);
 
   const stopWaveformLoop = useCallback(() => {
     if (waveRafRef.current !== null) {

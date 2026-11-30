@@ -55,7 +55,10 @@ export interface TapliSyncControllerOptions {
 export interface TapliSyncController {
   getSnapshot: () => TapliCounterSnapshot;
   recordTap: (count?: number) => TapliCounterSnapshot;
-  applyServerCount: (nextServerCount: number) => TapliCounterSnapshot;
+  applyServerCount: (
+    nextServerCount: number,
+    options?: { authoritative?: boolean },
+  ) => TapliCounterSnapshot;
   markOfflineFallback: () => TapliCounterSnapshot;
   flushNow: () => Promise<void>;
   dispose: () => void;
@@ -208,9 +211,20 @@ export function createTapliSyncController(
     return snap;
   };
 
-  const applyServerCount = (nextServerCount: number): TapliCounterSnapshot => {
+  const applyServerCount = (
+    nextServerCount: number,
+    applyOpts?: { authoritative?: boolean },
+  ): TapliCounterSnapshot => {
     const safeServer = Math.max(0, Math.floor(nextServerCount));
-    serverCount = Math.max(safeServer, serverCount);
+    const isAuthoritative = Boolean(applyOpts?.authoritative);
+    if (isAuthoritative && inFlightDelta === 0) {
+      // Authoritative live snapshot from Firestore (or same-browser admin action):
+      // faithfully reflects admin Reset to 0 AND downward/upward Set Exact Count!
+      serverCount = safeServer;
+    } else {
+      // Protect in-flight local batches or offline cache reads from regressing optimistically
+      serverCount = Math.max(safeServer, serverCount);
+    }
     hasSynced = true;
     offlineFallback = false;
     options.persistPending?.(serverCount + pendingDelta + inFlightDelta);
@@ -327,13 +341,18 @@ export function connectLiveTapliCounter(
         if (snap.metadata?.hasPendingWrites) {
           return;
         }
+        const fromCache = Boolean(snap.metadata?.fromCache);
         if (!snap.exists()) {
-          controller.applyServerCount(localBackup);
+          if (!fromCache) {
+            controller.applyServerCount(0, { authoritative: true });
+          } else {
+            controller.applyServerCount(localBackup, { authoritative: false });
+          }
           return;
         }
         const raw = snap.data()?.totalTaplis;
         const count = typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 0;
-        controller.applyServerCount(count);
+        controller.applyServerCount(count, { authoritative: !fromCache });
       },
       (error) => {
         handleFirestoreError(error, OperationType.GET, TAPLI_COUNTER_PATH, { silent: true });
@@ -354,11 +373,21 @@ export function connectLiveTapliCounter(
     void controller.flushNow();
   };
 
+  const handleStorageSync = (event: StorageEvent) => {
+    if (event.key !== TAPLI_LOCAL_STORAGE_KEY) return;
+    const raw = event.newValue;
+    const parsed = raw !== null ? Number.parseInt(raw, 10) : 0;
+    if (Number.isFinite(parsed) && parsed >= 0) {
+      controller.applyServerCount(parsed, { authoritative: true });
+    }
+  };
+
   if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
     document.addEventListener('visibilitychange', handleVisibilityChange);
   }
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('online', handleOnlineReconnect);
+    window.addEventListener('storage', handleStorageSync);
   }
 
   return {
@@ -371,6 +400,7 @@ export function connectLiveTapliCounter(
       }
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('online', handleOnlineReconnect);
+        window.removeEventListener('storage', handleStorageSync);
       }
       unsubscribeSnapshot?.();
       unsubscribeSnapshot = null;

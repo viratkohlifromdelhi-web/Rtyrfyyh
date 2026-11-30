@@ -114,7 +114,7 @@ export function evaluateVaultTimerState(
       formattedHMS: '100 : 00 : 00',
       progressPct: 0,
       unlockISTLabel: '',
-      compactAdminStatus: 'Not Claimed',
+      compactAdminStatus: 'Not Claimed Yet',
     };
   }
 
@@ -138,7 +138,7 @@ export function evaluateVaultTimerState(
       formattedHMS: '00 : 00 : 00',
       progressPct: 100,
       unlockISTLabel,
-      compactAdminStatus: 'Unlocked',
+      compactAdminStatus: 'Unlocked & Revealed ✨',
     };
   }
 
@@ -167,8 +167,45 @@ export function evaluateVaultTimerState(
     formattedHMS: `${hoursStr} : ${minsStr} : ${secsStr}`,
     progressPct,
     unlockISTLabel,
-    compactAdminStatus: `Counting Down: ${pad2(hours)}h ${minsStr}m`,
+    compactAdminStatus: `Counting Down · ${hoursStr}h ${minsStr}m ${secsStr}s`,
   };
+}
+
+/**
+ * Parses custom admin timer inputs (hours, optional minutes) into clamped milliseconds
+ * strictly within [0, VAULT_CLAIM_DURATION_MS] (0 to 100 hours = 360,000,000 ms).
+ * Supports decimals in hours (e.g. "0.5" -> 30 minutes) as well as hours + minutes pairs.
+ */
+export function parseCustomTimerDurationMs(
+  hoursInput: number | string,
+  minutesInput: number | string = 0,
+): number | null {
+  const hStr = typeof hoursInput === 'string' ? hoursInput.trim() : String(hoursInput);
+  const mStr = typeof minutesInput === 'string' ? minutesInput.trim() : String(minutesInput);
+  if (hStr === '' && mStr === '') return null;
+
+  const parsedHours = hStr === '' ? 0 : Number(hStr);
+  const parsedMinutes = mStr === '' ? 0 : Number(mStr);
+  if (!Number.isFinite(parsedHours) || !Number.isFinite(parsedMinutes)) return null;
+  if (parsedHours < 0 || parsedMinutes < 0) return null;
+
+  const rawMs = Math.round((parsedHours * 3600 + parsedMinutes * 60) * 1000);
+  if (!Number.isFinite(rawMs) || rawMs < 0) return null;
+  return Math.min(VAULT_CLAIM_DURATION_MS, Math.max(0, rawMs));
+}
+
+export function formatCustomTimerDurationLabel(remainingMs: number): string {
+  const clamped = Math.min(VAULT_CLAIM_DURATION_MS, Math.max(0, Math.round(remainingMs)));
+  if (clamped <= 0) return 'Instant Unlock (0s)';
+  const totalSec = Math.round(clamped / 1000);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  const parts: string[] = [];
+  if (h > 0) parts.push(`${h}h`);
+  if (m > 0) parts.push(`${m}m`);
+  if (s > 0 && h === 0) parts.push(`${s}s`);
+  return parts.join(' ') || '0s';
 }
 
 export function readLocalVaultClaimTimer(
@@ -274,7 +311,11 @@ export async function fetchVaultClaimTimer(): Promise<{
  * If an admin resets or instant-unlocks the timer, connected devices sync live!
  */
 export function subscribeToVaultClaimTimer(
-  onUpdate: (record: VaultClaimTimerRecord | null, existsInCloud: boolean) => void,
+  onUpdate: (
+    record: VaultClaimTimerRecord | null,
+    existsInCloud: boolean,
+    meta?: { fromCache: boolean },
+  ) => void,
   onError?: (error: unknown) => void,
 ): () => void {
   let active = true;
@@ -292,15 +333,16 @@ export function subscribeToVaultClaimTimer(
         ref,
         (snap) => {
           if (!active) return;
+          const fromCache = Boolean(snap.metadata?.fromCache);
           if (!snap.exists()) {
-            onUpdate(null, false);
+            onUpdate(null, false, { fromCache });
             return;
           }
           const parsed = parseTimerDocData(snap.data());
           if (parsed) {
             writeLocalVaultClaimTimer(parsed);
           }
-          onUpdate(parsed, true);
+          onUpdate(parsed, true, { fromCache });
         },
         (err) => {
           onError?.(err);
@@ -380,18 +422,20 @@ export async function ownerResetVaultClaimTimer(): Promise<void> {
 }
 
 /**
- * Owner-only action: sets `unlockAtMs` to immediately unlocked (`claimStartedAtMs` in the past,
- * `unlockAtMs = now - 1000`) so the gift card code reveals immediately without waiting 100 hours.
+ * Owner-only action: sets a custom remaining countdown duration (0 ms to 360,000,000 ms)
+ * on `/site_config/vault_claim_timer`, strictly matching `isValidVaultClaimTimerOwnerWrite`
+ * in `firestore.rules` (4 exact keys: `claimStartedAtMs`, `unlockAtMs`, `updatedAt`, `updatedAtMs`).
  */
-export async function ownerInstantUnlockVaultClaimTimer(
-  existingRecord?: VaultClaimTimerRecord | null,
+export async function ownerSetCustomVaultClaimTimer(
+  remainingMs: number,
 ): Promise<VaultClaimTimerRecord> {
-  const now = Date.now();
-  const claimStartedAtMs =
-    existingRecord && existingRecord.claimStartedAtMs <= now - 2000
-      ? Math.floor(existingRecord.claimStartedAtMs)
-      : Math.floor(now - VAULT_CLAIM_DURATION_MS - 1000);
-  const unlockAtMs = Math.max(claimStartedAtMs, Math.floor(now - 1000));
+  const now = Math.floor(Date.now());
+  const clampedMs = Math.min(
+    VAULT_CLAIM_DURATION_MS,
+    Math.max(0, Math.round(Number.isFinite(remainingMs) ? remainingMs : 0)),
+  );
+  const claimStartedAtMs = now;
+  const unlockAtMs = now + clampedMs;
   const nextRecord: VaultClaimTimerRecord = { claimStartedAtMs, unlockAtMs };
 
   writeLocalVaultClaimTimer(nextRecord);
@@ -410,4 +454,14 @@ export async function ownerInstantUnlockVaultClaimTimer(
   });
 
   return nextRecord;
+}
+
+/**
+ * Owner-only action: sets `unlockAtMs = claimStartedAtMs` (`now`), strictly satisfying
+ * `firestore.rules` so the gift card code reveals immediately on all connected devices.
+ */
+export async function ownerInstantUnlockVaultClaimTimer(
+  _existingRecord?: VaultClaimTimerRecord | null,
+): Promise<VaultClaimTimerRecord> {
+  return ownerSetCustomVaultClaimTimer(0);
 }

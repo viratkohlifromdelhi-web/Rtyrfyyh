@@ -97,6 +97,7 @@ import {
 import {
   TAPLI_COUNTER_COLLECTION,
   TAPLI_COUNTER_DOC_ID,
+  writeLocalTapliBackup,
 } from '../utils/tapliCounterService';
 import {
   buildAdminSnapshotExport,
@@ -109,8 +110,10 @@ import {
 } from '../utils/adminHelpers';
 import {
   evaluateVaultTimerState,
+  formatCustomTimerDurationLabel,
   ownerInstantUnlockVaultClaimTimer,
   ownerResetVaultClaimTimer,
+  ownerSetCustomVaultClaimTimer,
   subscribeToVaultClaimTimer,
   type VaultClaimTimerRecord,
 } from '../utils/vaultClaimTimer';
@@ -880,6 +883,27 @@ export function OwnerAnalyticsDashboard({
     }
   }, [mutatingVaultTimer, showVaultTimerToast, vaultTimerRecord]);
 
+  const handleSetCustomVaultClaimTimer = useCallback(
+    async (remainingMs: number) => {
+      if (mutatingVaultTimer) return;
+      setMutatingVaultTimer(true);
+      setVaultTimerError(null);
+      try {
+        const updated = await ownerSetCustomVaultClaimTimer(remainingMs);
+        setVaultTimerRecord(updated);
+        setVaultTimerNowMs(Date.now());
+        const durationLabel = formatCustomTimerDurationLabel(remainingMs);
+        showVaultTimerToast(`Vault timer updated to ${durationLabel} · live synced ✨`);
+      } catch (err) {
+        const parsed = parseFirestoreErrorSummary(err);
+        setVaultTimerError(parsed.detail || parsed.label || 'Could not update custom vault timer.');
+      } finally {
+        setMutatingVaultTimer(false);
+      }
+    },
+    [mutatingVaultTimer, showVaultTimerToast],
+  );
+
   const vaultTimerEval = useMemo(
     () => evaluateVaultTimerState(vaultTimerRecord, vaultTimerNowMs),
     [vaultTimerNowMs, vaultTimerRecord],
@@ -932,6 +956,7 @@ export function OwnerAnalyticsDashboard({
           });
         }
         setGlobalTaplis(targetCount);
+        writeLocalTapliBackup(targetCount);
         setTapliSyncedAtMs(Date.now());
         showTapliFeedback(`Tapli counter set to ${targetCount.toLocaleString('en-IN')}`);
       } catch (err) {
@@ -955,6 +980,7 @@ export function OwnerAnalyticsDashboard({
         updatedAtMs: Date.now(),
       });
       setGlobalTaplis(0);
+      writeLocalTapliBackup(0);
       setTapliSyncedAtMs(Date.now());
       showTapliFeedback('Global Tapli counter reset to 0');
     } catch (err) {
@@ -1047,6 +1073,7 @@ export function OwnerAnalyticsDashboard({
       setVoiceNotesError(null);
       try {
         await deleteOwnerVoiceNote(noteId);
+        setVoiceNotes((prev) => prev.filter((item) => item.noteId !== noteId));
         const existingUrl = loadedVoiceUrlsRef.current[noteId];
         if (existingUrl) {
           URL.revokeObjectURL(existingUrl);
@@ -1173,6 +1200,7 @@ export function OwnerAnalyticsDashboard({
             updatedAtMs: Date.now(),
           });
           setGlobalTaplis(0);
+          writeLocalTapliBackup(0);
           completed.push('Taplis→0');
         }
 
@@ -1836,6 +1864,7 @@ export function OwnerAnalyticsDashboard({
                 vaultTimerError={vaultTimerError}
                 onResetVaultTimer={() => void handleResetVaultClaimTimer()}
                 onInstantUnlockVaultTimer={() => void handleInstantUnlockVaultClaimTimer()}
+                onSetCustomVaultTimer={(remainingMs) => void handleSetCustomVaultClaimTimer(remainingMs)}
                 onPreviewMidnightShow={onPreviewMidnightShow}
                 broadcastMessage={broadcastMessage}
                 broadcastMood={broadcastMood}

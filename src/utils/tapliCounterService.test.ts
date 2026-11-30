@@ -150,3 +150,34 @@ test('concurrent server snapshot arriving during an in-flight batch never double
   assert.equal(controller.getSnapshot().serverCount, 12);
   assert.equal(controller.getSnapshot().displayedGlobalCount, 12);
 });
+
+test('authoritative server snapshots honor admin Reset to 0 and downward Set Exact Count while updating local backup', async () => {
+  const fake = createFakeScheduler();
+  const persistedValues: number[] = [];
+
+  const controller = createTapliSyncController({
+    initialServerCount: 150,
+    initialHasSynced: true,
+    scheduler: fake.scheduler,
+    flushBatch: async () => {},
+    persistPending: (val) => {
+      persistedValues.push(val);
+    },
+  });
+
+  // Non-authoritative cache snapshot must NOT erroneously drop serverCount
+  controller.applyServerCount(42, { authoritative: false });
+  assert.equal(controller.getSnapshot().displayedGlobalCount, 150);
+
+  // Authoritative server snapshot from Admin "Set Exact Count" (150 -> 42)
+  controller.applyServerCount(42, { authoritative: true });
+  assert.equal(controller.getSnapshot().serverCount, 42);
+  assert.equal(controller.getSnapshot().displayedGlobalCount, 42);
+  assert.equal(persistedValues[persistedValues.length - 1], 42);
+
+  // Authoritative server snapshot from Admin "Reset Taplis to 0" (42 -> 0)
+  controller.applyServerCount(0, { authoritative: true });
+  assert.equal(controller.getSnapshot().serverCount, 0);
+  assert.equal(controller.getSnapshot().displayedGlobalCount, 0);
+  assert.equal(persistedValues[persistedValues.length - 1], 0);
+});

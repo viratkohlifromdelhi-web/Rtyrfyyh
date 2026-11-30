@@ -124,25 +124,7 @@ export function TapliArenaSection() {
   const palette = useMemo(() => computeTapliVisualPalette(sessionTaplis), [sessionTaplis]);
   const progress = useMemo(() => getTapliStageProgress(sessionTaplis), [sessionTaplis]);
 
-  // Connect live Firestore global counter on mount and flush cleanly on unmount
-  useEffect(() => {
-    reducedMotionRef.current = prefersReducedMotionNow();
-    const handle = connectLiveTapliCounter((snapshot) => {
-      setCounterState(snapshot);
-    });
-    counterHandleRef.current = handle;
-    setCounterState(handle.getSnapshot());
-
-    return () => {
-      if (impactTimerRef.current !== null) window.clearTimeout(impactTimerRef.current);
-      if (comboHideTimerRef.current !== null) window.clearTimeout(comboHideTimerRef.current);
-      if (toastHideTimerRef.current !== null) window.clearTimeout(toastHideTimerRef.current);
-      if (coolMeltTimerRef.current !== null) window.clearTimeout(coolMeltTimerRef.current);
-      if (coolEndTimerRef.current !== null) window.clearTimeout(coolEndTimerRef.current);
-      handle.destroy();
-      counterHandleRef.current = null;
-    };
-  }, []);
+  const prevSyncedServerCountRef = useRef<number | null>(null);
 
   const animateGlobalCountPop = useCallback(() => {
     if (reducedMotionRef.current) return;
@@ -161,6 +143,66 @@ export function TapliArenaSection() {
       },
     );
   }, []);
+
+  // Connect live Firestore global counter on mount and flush cleanly on unmount
+  useEffect(() => {
+    reducedMotionRef.current = prefersReducedMotionNow();
+    const handle = connectLiveTapliCounter((snapshot) => {
+      setCounterState(snapshot);
+
+      if (!snapshot.hasSynced) return;
+      const prevServer = prevSyncedServerCountRef.current;
+      prevSyncedServerCountRef.current = snapshot.serverCount;
+
+      if (prevServer === null || prevServer === snapshot.serverCount) {
+        return;
+      }
+
+      // Live remote admin sync (Reset Taplis to 0 or Set Exact Count)
+      if (snapshot.serverCount === 0 && prevServer > 0) {
+        sessionTaplisRef.current = 0;
+        comboCountRef.current = 0;
+        lastTapMsRef.current = null;
+        dialogueRef.current = TAPLI_DEFAULT_IDLE_LINE;
+        setSessionTaplis(0);
+        setComboLabel(null);
+        setIsOverdrive(false);
+        setUnlockToast(null);
+        setDialogue(TAPLI_DEFAULT_IDLE_LINE);
+        animateGlobalCountPop();
+      } else if (snapshot.serverCount < sessionTaplisRef.current) {
+        // Admin lowered exact count below current session progress -> align stage immediately
+        sessionTaplisRef.current = snapshot.serverCount;
+        setSessionTaplis(snapshot.serverCount);
+        animateGlobalCountPop();
+      } else if (
+        snapshot.serverCount > prevServer &&
+        snapshot.pendingDelta === 0 &&
+        snapshot.inFlightDelta === 0
+      ) {
+        // Admin raised exact count remotely while user wasn't tapping -> upgrade stage live
+        sessionTaplisRef.current = snapshot.serverCount;
+        setSessionTaplis(snapshot.serverCount);
+        animateGlobalCountPop();
+      }
+    });
+    counterHandleRef.current = handle;
+    const initialSnap = handle.getSnapshot();
+    if (initialSnap.hasSynced) {
+      prevSyncedServerCountRef.current = initialSnap.serverCount;
+    }
+    setCounterState(initialSnap);
+
+    return () => {
+      if (impactTimerRef.current !== null) window.clearTimeout(impactTimerRef.current);
+      if (comboHideTimerRef.current !== null) window.clearTimeout(comboHideTimerRef.current);
+      if (toastHideTimerRef.current !== null) window.clearTimeout(toastHideTimerRef.current);
+      if (coolMeltTimerRef.current !== null) window.clearTimeout(coolMeltTimerRef.current);
+      if (coolEndTimerRef.current !== null) window.clearTimeout(coolEndTimerRef.current);
+      handle.destroy();
+      counterHandleRef.current = null;
+    };
+  }, [animateGlobalCountPop]);
 
   const triggerTapli = useCallback(
     (clientX?: number, clientY?: number) => {
@@ -275,6 +317,11 @@ export function TapliArenaSection() {
           force: milestone >= 30,
           source: `tapli-milestone-${milestone}`,
           customReaction: TAPLI_MODINO_MILESTONES[milestone],
+        });
+      } else if (combo.isOverdrive && combo.count % 5 === 0) {
+        emitModinoEvent('tapli_milestone', {
+          force: true,
+          source: 'tapli-overdrive',
         });
       }
       if (isTapliAnalyticsMilestone(nextSessionTaplis)) {

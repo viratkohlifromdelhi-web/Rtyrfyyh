@@ -1,6 +1,7 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import type { ModinoMood } from '../utils/modinoReactions';
 import type { ModinoBlushLevel, ModinoPoseOverride } from '../utils/modinoPhysics';
+import type { ModinoEarTwitch, ModinoSpecialEyes } from './modino/modinoTypes';
 
 interface ModinoAvatarSvgProps {
   mood: ModinoMood;
@@ -8,6 +9,18 @@ interface ModinoAvatarSvgProps {
   paused?: boolean;
   blushLevel?: ModinoBlushLevel;
   poseOverride?: ModinoPoseOverride;
+  eyeOffset?: { x: number; y: number };
+  specialEyes?: ModinoSpecialEyes;
+  earTwitch?: ModinoEarTwitch;
+  soundBounceLevel?: number;
+  isMusicBouncing?: boolean;
+  isPurring?: boolean;
+  isDizzyWobble?: boolean;
+  isBackflipping?: boolean;
+  isChomping?: boolean;
+  isBalloonRide?: boolean;
+  hideDefaultBow?: boolean;
+  accessoriesNode?: ReactNode;
 }
 
 export function ModinoAvatarSvg({
@@ -16,6 +29,18 @@ export function ModinoAvatarSvg({
   paused = false,
   blushLevel = 'normal',
   poseOverride = 'none',
+  eyeOffset,
+  specialEyes = 'none',
+  earTwitch = 'none',
+  soundBounceLevel = 0,
+  isMusicBouncing = false,
+  isPurring = false,
+  isDizzyWobble = false,
+  isBackflipping = false,
+  isChomping = false,
+  isBalloonRide = false,
+  hideDefaultBow = false,
+  accessoriesNode,
 }: ModinoAvatarSvgProps) {
   const uid = useId().replace(/:/g, '');
   const bodyGradId = `modino-body-${uid}`;
@@ -54,47 +79,59 @@ export function ModinoAvatarSvg({
 
   const bodyAnimClass = paused
     ? ''
-    : isDragged
-      ? 'animate-modino-drag-wiggle'
-      : isTripleHop
-        ? 'animate-modino-triple-hop'
-        : isTwirl
-          ? 'animate-modino-twirl'
-          : isCheerWave
-            ? 'animate-modino-cheer-wave'
-            : isSnapLand
-              ? 'animate-modino-land-squash'
-              : isMiniHop
-                ? 'animate-modino-mini-hop'
-                : isHeadTilt
-                  ? 'animate-modino-head-tilt'
-                  : isHappyWiggle
-                    ? 'animate-modino-happy-wiggle'
-                    : isSleep
-                      ? 'animate-modino-sleep'
-                      : isJump
-                        ? 'animate-modino-jump'
-                        : isGreeting
-                          ? 'animate-modino-greeting'
-                          : isHappy
-                            ? 'animate-modino-happy'
-                            : isSurprised
-                              ? 'animate-modino-surprised'
-                              : isLaugh
-                                ? 'animate-modino-laugh'
-                                : isShy
-                                  ? 'animate-modino-shy'
-                                  : isKiss
-                                    ? 'animate-modino-kiss'
-                                    : isEw
-                                      ? 'animate-modino-ew'
-                                      : 'animate-modino-idle';
+    : isBackflipping
+      ? 'animate-modino-victory-backflip'
+      : isBalloonRide
+        ? 'animate-modino-balloon-float'
+        : isDizzyWobble
+          ? 'animate-modino-dizzy-wobble'
+          : isPurring
+            ? 'animate-modino-purr-squish'
+            : isChomping
+              ? 'animate-modino-chomp'
+              : isDragged
+                ? 'animate-modino-drag-wiggle'
+                : isTripleHop
+                  ? 'animate-modino-triple-hop'
+                  : isTwirl
+                    ? 'animate-modino-twirl'
+                    : isCheerWave
+                      ? 'animate-modino-cheer-wave'
+                      : isSnapLand
+                        ? 'animate-modino-land-squash'
+                        : isMiniHop
+                          ? 'animate-modino-mini-hop'
+                          : isHeadTilt
+                            ? 'animate-modino-head-tilt'
+                            : isHappyWiggle
+                              ? 'animate-modino-happy-wiggle'
+                              : isSleep
+                                ? 'animate-modino-sleep'
+                                : isJump
+                                  ? 'animate-modino-jump'
+                                  : isGreeting
+                                    ? 'animate-modino-greeting'
+                                    : isHappy
+                                      ? 'animate-modino-happy'
+                                      : isSurprised
+                                        ? 'animate-modino-surprised'
+                                        : isLaugh
+                                          ? 'animate-modino-laugh'
+                                          : isShy
+                                            ? 'animate-modino-shy'
+                                            : isKiss
+                                              ? 'animate-modino-kiss'
+                                              : isEw
+                                                ? 'animate-modino-ew'
+                                                : isMusicBouncing
+                                                  ? 'animate-modino-music-bob'
+                                                  : 'animate-modino-idle';
 
   const shadowAnimClass = paused
     ? ''
-    : isDragged
+    : isDragged || isBalloonRide
       ? 'opacity-0 transition-opacity duration-150'
-      : isJump || isGreeting || isSurprised || isTripleHop || isMiniHop
+      : isJump || isGreeting || isSurprised || isTripleHop || isMiniHop || isBackflipping
         ? 'animate-modino-shadow-jump'
         : isSleep
           ? 'animate-modino-shadow-sleep'
@@ -102,27 +139,31 @@ export function ModinoAvatarSvg({
 
   const leftEarClass = paused
     ? ''
-    : isDragged || isEarWiggle
-      ? 'animate-modino-ear-left-wiggle'
-      : isSleep
-        ? 'modino-ear-left-sleep'
-        : isSurprised
-          ? 'modino-ear-left-perk'
-          : isJump || isGreeting || isTripleHop || isMiniHop
-            ? 'animate-modino-ear-left-flop'
-            : 'animate-modino-ear-left-idle';
+    : earTwitch === 'left'
+      ? 'animate-modino-ear-twitch-left'
+      : isDragged || isEarWiggle
+        ? 'animate-modino-ear-left-wiggle'
+        : isSleep
+          ? 'modino-ear-left-sleep'
+          : isSurprised || soundBounceLevel > 0.16
+            ? 'modino-ear-left-perk'
+            : isJump || isGreeting || isTripleHop || isMiniHop || isBackflipping
+              ? 'animate-modino-ear-left-flop'
+              : 'animate-modino-ear-left-idle';
 
   const rightEarClass = paused
     ? ''
-    : isDragged || isEarWiggle
-      ? 'animate-modino-ear-right-wiggle'
-      : isSleep
-        ? 'modino-ear-right-sleep'
-        : isSurprised
-          ? 'modino-ear-right-perk'
-          : isJump || isGreeting || isTripleHop || isMiniHop
-            ? 'animate-modino-ear-right-flop'
-            : 'animate-modino-ear-right-idle';
+    : earTwitch === 'right'
+      ? 'animate-modino-ear-twitch-right'
+      : isDragged || isEarWiggle
+        ? 'animate-modino-ear-right-wiggle'
+        : isSleep
+          ? 'modino-ear-right-sleep'
+          : isSurprised || soundBounceLevel > 0.16
+            ? 'modino-ear-right-perk'
+            : isJump || isGreeting || isTripleHop || isMiniHop || isBackflipping
+              ? 'animate-modino-ear-right-flop'
+              : 'animate-modino-ear-right-idle';
 
   const leftArmClass = paused
     ? ''
@@ -130,7 +171,7 @@ export function ModinoAvatarSvg({
       ? 'animate-modino-arm-flail-left'
       : isShy || effectiveBlush === 'super'
         ? 'modino-arm-left-shy'
-        : isJump || isLaugh || isTwirl
+        : isJump || isLaugh || isTwirl || isBackflipping || specialEyes === 'wink_selfie'
           ? 'modino-arm-left-cheer'
           : '';
 
@@ -138,29 +179,38 @@ export function ModinoAvatarSvg({
     ? ''
     : isDragged
       ? 'animate-modino-arm-flail-right'
-      : isGreeting || isKiss || isCheerWave
+      : isGreeting || isKiss || isCheerWave || specialEyes === 'wink_selfie'
         ? 'animate-modino-arm-wave'
         : isShy || effectiveBlush === 'super'
           ? 'modino-arm-right-shy'
-          : isJump || isLaugh || isTwirl
+          : isJump || isLaugh || isTwirl || isBackflipping
             ? 'modino-arm-right-cheer'
             : '';
 
-  const showNormalEyes = !isDragged && !isTripleHop && (isIdle || isJump);
-  const showHappyEyes = !isDragged && !isTripleHop && (isHappy || isGreeting || isTwirl || isCheerWave);
-  const showLaughEyes = !isDragged && isLaugh;
-  const showSurprisedEyes = isSurprised;
-  const showShyEyes = !isDragged && !isTripleHop && isShy;
-  const showKissEyes = !isDragged && !isTripleHop && isKiss;
-  const showEwEyes = !isDragged && !isTripleHop && isEw;
-  const showSleepEyes = isSleep;
+  const hasSpecialEyes = specialEyes !== 'none';
+  const showNormalEyes = !hasSpecialEyes && !isDragged && !isTripleHop && (isIdle || isJump);
+  const showHappyEyes = !hasSpecialEyes && !isDragged && !isTripleHop && (isHappy || isGreeting || isTwirl || isCheerWave);
+  const showLaughEyes = !hasSpecialEyes && !isDragged && isLaugh;
+  const showSurprisedEyes = !hasSpecialEyes && isSurprised;
+  const showShyEyes = !hasSpecialEyes && !isDragged && !isTripleHop && isShy;
+  const showKissEyes = !hasSpecialEyes && !isDragged && !isTripleHop && isKiss;
+  const showEwEyes = !hasSpecialEyes && !isDragged && !isTripleHop && isEw;
+  const showSleepEyes = !hasSpecialEyes && isSleep;
 
-  const showSmileMouth = !isDragged && !isTripleHop && (isIdle || isGreeting || isHappy || isShy || isJump || isTwirl || isCheerWave);
-  const showLaughMouth = !isDragged && isLaugh;
-  const showSurprisedMouth = isSurprised;
-  const showKissMouth = !isDragged && !isTripleHop && isKiss;
-  const showEwMouth = !isDragged && !isTripleHop && isEw;
-  const showSleepMouth = isSleep;
+  const showSmileMouth =
+    specialEyes === 'purr' ||
+    specialEyes === 'wink_selfie' ||
+    (!isDragged && !isTripleHop && specialEyes !== 'dizzy' && (isIdle || isGreeting || isHappy || isShy || isJump || isTwirl || isCheerWave));
+  const showLaughMouth = !isDragged && isLaugh && specialEyes === 'none';
+  const showSurprisedMouth = isSurprised && specialEyes === 'none';
+  const showKissMouth = !isDragged && !isTripleHop && isKiss && specialEyes === 'none';
+  const showEwMouth = (!isDragged && !isTripleHop && isEw) || specialEyes === 'dizzy';
+  const showSleepMouth = isSleep && specialEyes === 'none';
+
+  const safeEyeX = eyeOffset ? Math.max(-2.5, Math.min(2.5, eyeOffset.x)) : 0;
+  const safeEyeY = eyeOffset ? Math.max(-2.5, Math.min(2.5, eyeOffset.y)) : 0;
+  const micBounceLiftPx = soundBounceLevel > 0.04 ? -(soundBounceLevel * 7) : 0;
+  const micBounceScaleY = soundBounceLevel > 0.04 ? 1 + soundBounceLevel * 0.07 : 1;
 
   const blushFill =
     effectiveBlush === 'super'
@@ -247,6 +297,17 @@ export function ModinoAvatarSvg({
 
       {/* Main animated character rig pivoted cleanly at bottom-center (60px 104px) */}
       <g
+        style={
+          micBounceLiftPx !== 0
+            ? {
+                transform: `translate3d(0, ${micBounceLiftPx}px, 0) scale(1, ${micBounceScaleY})`,
+                transformOrigin: '60px 104px',
+                transition: 'transform 60ms ease-out',
+              }
+            : undefined
+        }
+      >
+      <g
         data-layer="characterRig"
         className={bodyAnimClass}
         style={{ transformOrigin: '60px 104px' }}
@@ -308,12 +369,14 @@ export function ModinoAvatarSvg({
           <ellipse cx="60" cy="87" rx="20" ry="13" fill={`url(#${bellyGradId})`} />
 
           {/* Mini Buttercream-Gold Bow / Sparkle Pin perched gently near right ear */}
-          <g transform="translate(77 35) rotate(14)">
-            <ellipse cx="-6.5" cy="0" rx="6.2" ry="4.4" fill={`url(#${bowGradId})`} />
-            <ellipse cx="6.5" cy="0" rx="6.2" ry="4.4" fill={`url(#${bowGradId})`} />
-            <circle cx="0" cy="0" r="3.4" fill="#F2C86B" />
-            <circle cx="-1" cy="-1" r="1.1" fill="#FFFDF9" opacity="0.9" />
-          </g>
+          {!hideDefaultBow && (
+            <g transform="translate(77 35) rotate(14)">
+              <ellipse cx="-6.5" cy="0" rx="6.2" ry="4.4" fill={`url(#${bowGradId})`} />
+              <ellipse cx="6.5" cy="0" rx="6.2" ry="4.4" fill={`url(#${bowGradId})`} />
+              <circle cx="0" cy="0" r="3.4" fill="#F2C86B" />
+              <circle cx="-1" cy="-1" r="1.1" fill="#FFFDF9" opacity="0.9" />
+            </g>
+          )}
         </g>
 
         {/* Layer 4: Stubby Rounded Paws pivoted at shoulders */}
@@ -405,21 +468,28 @@ export function ModinoAvatarSvg({
           </g>
         </g>
 
-        {/* Layer 6: 8 Crisp Eye Groups crossfaded cleanly via opacity */}
+        {/* Layer 6: 8 Crisp Eye Groups + Modino 3.0 Special Eyes (Purr, Dizzy, Wink Selfie) */}
         <g data-layer="eyeLayer">
-          {/* eyes_normal (with periodic 3.8s blink) */}
+          {/* eyes_normal (with periodic 3.8s blink + +-2.5px tap eye-tracking) */}
           <g
             opacity={showNormalEyes ? 1 : 0}
             className={showNormalEyes && !paused ? 'animate-modino-blink' : ''}
             style={{ transformOrigin: '60px 63px' }}
           >
-            <ellipse cx="46" cy="63" rx="4.4" ry="5.2" fill="#3A1233" />
-            <circle cx="47.4" cy="61.2" r="1.5" fill="#FFFFFF" />
-            <circle cx="44.8" cy="64.6" r="0.8" fill="#FFFFFF" opacity="0.7" />
+            <g
+              style={{
+                transform: `translate3d(${safeEyeX}px, ${safeEyeY}px, 0)`,
+                transition: 'transform 180ms ease-out',
+              }}
+            >
+              <ellipse cx="46" cy="63" rx="4.4" ry="5.2" fill="#3A1233" />
+              <circle cx="47.4" cy="61.2" r="1.5" fill="#FFFFFF" />
+              <circle cx="44.8" cy="64.6" r="0.8" fill="#FFFFFF" opacity="0.7" />
 
-            <ellipse cx="74" cy="63" rx="4.4" ry="5.2" fill="#3A1233" />
-            <circle cx="75.4" cy="61.2" r="1.5" fill="#FFFFFF" />
-            <circle cx="72.8" cy="64.6" r="0.8" fill="#FFFFFF" opacity="0.7" />
+              <ellipse cx="74" cy="63" rx="4.4" ry="5.2" fill="#3A1233" />
+              <circle cx="75.4" cy="61.2" r="1.5" fill="#FFFFFF" />
+              <circle cx="72.8" cy="64.6" r="0.8" fill="#FFFFFF" opacity="0.7" />
+            </g>
           </g>
 
           {/* eyes_happy (^ ^) */}
@@ -508,6 +578,46 @@ export function ModinoAvatarSvg({
             <path d="M41 64 Q46 68.8 51 64" />
             <path d="M69 64 Q74 68.8 79 64" />
           </g>
+
+          {/* eyes_purr (^ ^ cozy bliss during Head Pats) */}
+          <g
+            data-testid="modino-eyes-purr"
+            opacity={specialEyes === 'purr' ? 1 : 0}
+            fill="none"
+            stroke="#3A1233"
+            strokeWidth="2.7"
+            strokeLinecap="round"
+          >
+            <path d="M40 64 Q46 56.5 52 64" />
+            <path d="M68 64 Q74 56.5 80 64" />
+          </g>
+
+          {/* eyes_dizzy (@ @ swirl after Fling or Earthquake Shake) */}
+          <g
+            data-testid="modino-eyes-dizzy"
+            opacity={specialEyes === 'dizzy' ? 1 : 0}
+            fill="none"
+            stroke="#3A1233"
+            strokeWidth="2"
+            strokeLinecap="round"
+          >
+            <path d="M46 63 m-4.5 0 a4.5 4.5 0 1 1 8.5 1.6 a3 3 0 1 1 -5.8 -1 a1.5 1.5 0 1 1 2.8 0.4" />
+            <path d="M74 63 m-4.5 0 a4.5 4.5 0 1 1 8.5 1.6 a3 3 0 1 1 -5.8 -1 a1.5 1.5 0 1 1 2.8 0.4" />
+          </g>
+
+          {/* eyes_wink_selfie (cute wink + bright sparkly eye for Selfie Pose) */}
+          <g data-testid="modino-eyes-selfie" opacity={specialEyes === 'wink_selfie' ? 1 : 0}>
+            <ellipse cx="46" cy="63" rx="4.7" ry="5.4" fill="#3A1233" />
+            <circle cx="47.6" cy="61" r="1.8" fill="#FFFFFF" />
+            <circle cx="44.5" cy="64.8" r="1" fill="#FDE047" />
+            <path
+              d="M68.5 63.5 Q74 58 79.5 63.5"
+              fill="none"
+              stroke="#3A1233"
+              strokeWidth="2.7"
+              strokeLinecap="round"
+            />
+          </g>
         </g>
 
         {/* Layer 7: 6 Clean Mouth Expressions synced to mood */}
@@ -578,6 +688,10 @@ export function ModinoAvatarSvg({
             opacity={showSleepMouth ? 0.85 : 0}
           />
         </g>
+
+        {/* Layer 7.5: Modino 3.0 Layered SVG Accessories (moves & squashes seamlessly with rig) */}
+        {accessoriesNode}
+      </g>
       </g>
 
       {/* Layer 8: Mood-driven floating SVG prop particles */}

@@ -40,12 +40,14 @@ import {
   saveRealGiftVaultCode,
 } from '../utils/giftVaultConfig';
 import {
+  VAULT_CLAIM_TIMER_STORAGE_KEY,
   clearLocalVaultClaimTimer,
   createVaultClaimTimer,
   evaluateVaultTimerState,
   readLocalVaultClaimTimer,
   startVaultClaimTimerInCloud,
   subscribeToVaultClaimTimer,
+  writeLocalVaultClaimTimer,
   type VaultClaimTimerRecord,
 } from '../utils/vaultClaimTimer';
 import { trackEvent } from '../utils/analytics';
@@ -166,30 +168,48 @@ export function InfinityVaultSection({
     customRealCodeRef.current = customRealCode;
   }, [customRealCode]);
 
-  // Live Firestore subscription for /site_config/vault_claim_timer (syncs admin Reset / Instant Unlock live)
+  // Live Firestore subscription for /site_config/vault_claim_timer (syncs admin Reset, Custom Adjust & Instant Unlock live)
   useEffect(() => {
     const unsub = subscribeToVaultClaimTimer(
-      (cloudRecord, existsInCloud) => {
+      (cloudRecord, existsInCloud, meta) => {
         if (existsInCloud && cloudRecord) {
+          writeLocalVaultClaimTimer(cloudRecord);
           setClaimTimerRecord(cloudRecord);
           setTimerNowMs(Date.now());
         } else if (!existsInCloud) {
-          // If cloud doc was explicitly deleted by owner while previously active, honor reset;
-          // otherwise keep local record in offline mode.
-          setClaimTimerRecord((prev) => {
-            if (prev && typeof navigator !== 'undefined' && navigator.onLine) {
-              clearLocalVaultClaimTimer();
-              return null;
-            }
-            return prev;
-          });
+          const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+          if (!meta?.fromCache && isOnline) {
+            // Authoritative server confirmation that Admin deleted/reset the timer -> immediately return to State A!
+            clearLocalVaultClaimTimer();
+            setClaimTimerRecord(null);
+            setTimerNowMs(Date.now());
+            prevTimerStateRef.current = 'ready';
+          } else {
+            // Offline cache miss: keep localStorage fallback safely
+            setClaimTimerRecord((prev) => prev ?? readLocalVaultClaimTimer());
+          }
         }
       },
       () => {
         // Offline / Firestore unavailable -> keep localStorage state safely
       },
     );
-    return () => unsub();
+
+    const handleStorageSync = (event: StorageEvent) => {
+      if (event.key !== VAULT_CLAIM_TIMER_STORAGE_KEY) return;
+      const updated = readLocalVaultClaimTimer();
+      setClaimTimerRecord(updated);
+      setTimerNowMs(Date.now());
+      if (!updated) {
+        prevTimerStateRef.current = 'ready';
+      }
+    };
+
+    window.addEventListener('storage', handleStorageSync);
+    return () => {
+      window.removeEventListener('storage', handleStorageSync);
+      unsub();
+    };
   }, []);
 
   const timerEval = evaluateVaultTimerState(claimTimerRecord, timerNowMs);

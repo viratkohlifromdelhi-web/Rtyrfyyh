@@ -6,7 +6,9 @@ import {
   clearLocalVaultClaimTimer,
   createVaultClaimTimer,
   evaluateVaultTimerState,
+  formatCustomTimerDurationLabel,
   formatVaultUnlockISTLabel,
+  parseCustomTimerDurationMs,
   readLocalVaultClaimTimer,
   writeLocalVaultClaimTimer,
   type StorageLike,
@@ -40,7 +42,7 @@ test('evaluateVaultTimerState returns State A (ready) when no timer exists', () 
   const evalA = evaluateVaultTimerState(null, 1796236200000);
   assert.equal(evalA.state, 'ready');
   assert.equal(evalA.formattedHMS, '100 : 00 : 00');
-  assert.equal(evalA.compactAdminStatus, 'Not Claimed');
+  assert.equal(evalA.compactAdminStatus, 'Not Claimed Yet');
   assert.equal(/[-–—]/.test(evalA.formattedHMS), false);
 });
 
@@ -65,7 +67,7 @@ test('evaluateVaultTimerState returns State B (counting) with HH : MM : SS, prog
   assert.equal(evalHalf.state, 'counting');
   assert.equal(evalHalf.formattedHMS, '50 : 00 : 00');
   assert.equal(evalHalf.progressPct, 50);
-  assert.equal(evalHalf.compactAdminStatus, 'Counting Down: 50h 00m');
+  assert.equal(evalHalf.compactAdminStatus, 'Counting Down · 50h 00m 00s');
 });
 
 test('evaluateVaultTimerState auto-transitions to State C (unlocked) at and after unlockAtMs', () => {
@@ -77,7 +79,7 @@ test('evaluateVaultTimerState auto-transitions to State C (unlocked) at and afte
   assert.equal(evalExact.remainingMs, 0);
   assert.equal(evalExact.formattedHMS, '00 : 00 : 00');
   assert.equal(evalExact.progressPct, 100);
-  assert.equal(evalExact.compactAdminStatus, 'Unlocked');
+  assert.equal(evalExact.compactAdminStatus, 'Unlocked & Revealed ✨');
 
   const evalPast = evaluateVaultTimerState(rec, rec.unlockAtMs + 60_000);
   assert.equal(evalPast.state, 'unlocked');
@@ -103,4 +105,22 @@ test('formatVaultUnlockISTLabel never contains visible dashes', () => {
   assert.equal(/[-–—]/.test(label), false);
   assert.match(label, /Unlocks on/);
   assert.match(label, /IST/);
+});
+
+test('parseCustomTimerDurationMs parses decimals, hours+minutes, clamps 0..100h, and rejects invalid inputs', () => {
+  assert.equal(parseCustomTimerDurationMs('0', '1'), 60_000);
+  assert.equal(parseCustomTimerDurationMs('0.5', '0'), 30 * 60_000);
+  assert.equal(parseCustomTimerDurationMs('2', '30'), 150 * 60_000);
+  assert.equal(parseCustomTimerDurationMs('100', '0'), VAULT_CLAIM_DURATION_MS);
+  // Clamps strictly to 360,000,000 ms (100h) to match firestore.rules
+  assert.equal(parseCustomTimerDurationMs('150', '45'), VAULT_CLAIM_DURATION_MS);
+  assert.equal(parseCustomTimerDurationMs('0', '0'), 0);
+  assert.equal(parseCustomTimerDurationMs('', ''), null);
+  assert.equal(parseCustomTimerDurationMs('-1', '0'), null);
+  assert.equal(parseCustomTimerDurationMs('abc', '0'), null);
+
+  assert.equal(formatCustomTimerDurationLabel(0), 'Instant Unlock (0s)');
+  assert.equal(formatCustomTimerDurationLabel(60_000), '1m');
+  assert.equal(formatCustomTimerDurationLabel(90 * 60_000), '1h 30m');
+  assert.equal(formatCustomTimerDurationLabel(VAULT_CLAIM_DURATION_MS), '100h');
 });

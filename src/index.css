@@ -2880,7 +2880,213 @@ body.stage-scroll-locked {
   will-change: transform, opacity;
 }
 
+/* Modino 3.0 GPU-only 120Hz keyframes */
+@keyframes modino-purr-squish {
+  0%, 100% {
+    transform: translate3d(0, 2px, 0) scale(1.06, 0.92);
+  }
+  50% {
+    transform: translate3d(0, 3px, 0) scale(1.09, 0.89);
+  }
+}
+
+@keyframes modino-ear-twitch-left {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(-20deg);
+  }
+  65% {
+    transform: rotate(12deg);
+  }
+}
+
+@keyframes modino-ear-twitch-right {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  30% {
+    transform: rotate(20deg);
+  }
+  65% {
+    transform: rotate(-12deg);
+  }
+}
+
+@keyframes modino-dizzy-wobble {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  20% {
+    transform: translate3d(-4px, -2px, 0) rotate(-12deg);
+  }
+  45% {
+    transform: translate3d(4px, -1px, 0) rotate(12deg);
+  }
+  70% {
+    transform: translate3d(-3px, -2px, 0) rotate(-9deg);
+  }
+  88% {
+    transform: translate3d(2px, 0, 0) rotate(6deg);
+  }
+}
+
+@keyframes modino-victory-backflip {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1, 1) rotate(0deg);
+  }
+  16% {
+    transform: translate3d(0, 3px, 0) scale(1.12, 0.86) rotate(0deg);
+  }
+  52% {
+    transform: translate3d(0, -34px, 0) scale(0.96, 1.06) rotate(-185deg);
+  }
+  84% {
+    transform: translate3d(0, -6px, 0) scale(1.04, 0.96) rotate(-360deg);
+  }
+  92% {
+    transform: translate3d(0, 3px, 0) scale(1.12, 0.88) rotate(-360deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1, 1) rotate(-360deg);
+  }
+}
+
+@keyframes modino-chomp {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1, 1);
+  }
+  25% {
+    transform: translate3d(0, 2px, 0) scale(1.09, 0.91);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0) scale(0.95, 1.06);
+  }
+  75% {
+    transform: translate3d(0, 2px, 0) scale(1.07, 0.93);
+  }
+}
+
+@keyframes modino-balloon-float {
+  0%, 100% {
+    transform: translate3d(0, -14px, 0) rotate(-3deg);
+  }
+  50% {
+    transform: translate3d(0, -24px, 0) rotate(3deg);
+  }
+}
+
+@keyframes modino-music-bob {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1, 1) rotate(-2deg);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0) scale(1.02, 0.98) rotate(2deg);
+  }
+}
+
+@keyframes modino-selfie-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  28% {
+    opacity: 0.96;
+    transform: scale(1.12);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.48);
+  }
+}
+
+@keyframes modino-hug-glow {
+  0%, 100% {
+    opacity: 0.65;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes modino-charging-aura {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes modino-star-float {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -7px, 0) scale(1.08);
+  }
+}
+
+.animate-modino-purr-squish {
+  animation: modino-purr-squish 0.46s ease-in-out infinite;
+}
+.animate-modino-ear-twitch-left {
+  animation: modino-ear-twitch-left 0.36s ease-in-out 2;
+}
+.animate-modino-ear-twitch-right {
+  animation: modino-ear-twitch-right 0.36s ease-in-out 2;
+}
+.animate-modino-dizzy-wobble {
+  animation: modino-dizzy-wobble 0.65s ease-in-out infinite;
+}
+.animate-modino-victory-backflip {
+  transform-origin: 60px 68px !important;
+  animation: modino-victory-backflip 0.92s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.animate-modino-chomp {
+  animation: modino-chomp 0.42s ease-in-out 3;
+}
+.animate-modino-balloon-float {
+  animation: modino-balloon-float 1.15s ease-in-out infinite;
+}
+.animate-modino-music-bob {
+  animation: modino-music-bob 0.78s ease-in-out infinite;
+}
+.animate-modino-selfie-flash {
+  animation: modino-selfie-flash 0.56s ease-out forwards;
+  will-change: transform, opacity;
+}
+.animate-modino-hug-glow {
+  animation: modino-hug-glow 0.72s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.animate-modino-charging-aura {
+  animation: modino-charging-aura 2.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.animate-modino-star-float {
+  animation: modino-star-float 1.2s ease-in-out infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .animate-modino-purr-squish,
+  .animate-modino-ear-twitch-left,
+  .animate-modino-ear-twitch-right,
+  .animate-modino-dizzy-wobble,
+  .animate-modino-victory-backflip,
+  .animate-modino-chomp,
+  .animate-modino-balloon-float,
+  .animate-modino-music-bob,
+  .animate-modino-selfie-flash,
+  .animate-modino-hug-glow,
+  .animate-modino-charging-aura,
+  .animate-modino-star-float,
   .animate-modino-idle,
   .animate-modino-greeting,
   .animate-modino-jump,

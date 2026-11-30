@@ -16,11 +16,13 @@ import {
   formatVoiceDuration,
   isAlreadyExistsFirestoreError,
   pickBestSupportedAudioMimeType,
+  reconcileLocalSentVoiceNotes,
   resolveAudioFileExtension,
   runWithRetryBackoff,
   sanitizeVoiceNoteTitle,
   stitchBase64ChunksToUint8Array,
   uint8ArrayToBase64,
+  type LocalSentVoiceNoteReceipt,
 } from './voiceNoteService';
 
 test('formatVoiceDuration formats MM:SS below 1 hour and H:MM:SS at/above 1 hour with zero dashes', () => {
@@ -207,4 +209,71 @@ test('resolveAudioFileExtension, buildVoiceNoteDownloadFilename, and detectVoice
   assert.equal(detectVoiceNoteDeviceType('Mozilla/5.0 (Linux; Android 16; 2509BRP2DI)'), 'Tablet');
   assert.equal(detectVoiceNoteDeviceType('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0)'), 'Mobile');
   assert.equal(detectVoiceNoteDeviceType('Mozilla/5.0 (Macintosh; Intel Mac OS X)'), 'Desktop');
+});
+
+test('reconcileLocalSentVoiceNotes prunes admin-deleted notes and wipe cutoffs while protecting offline outbox notes', () => {
+  const receipts: LocalSentVoiceNoteReceipt[] = [
+    {
+      noteId: 'vn_1000_old',
+      title: 'Old Note',
+      durationSec: 12,
+      sizeBytes: 120_000,
+      createdAtMs: 1_750_000_000_000,
+      sentAtIST: '01 Dec 2026 · 10:00 AM IST',
+    },
+    {
+      noteId: 'vn_2000_deleted',
+      title: 'Deleted Test Note',
+      durationSec: 8,
+      sizeBytes: 80_000,
+      createdAtMs: 1_750_000_200_000,
+      sentAtIST: '02 Dec 2026 · 10:00 AM IST',
+    },
+    {
+      noteId: 'vn_3000_offline',
+      title: 'Queued Offline Note',
+      durationSec: 18,
+      sizeBytes: 180_000,
+      createdAtMs: 1_750_000_050_000,
+      sentAtIST: '02 Dec 2026 · 10:05 AM IST',
+    },
+    {
+      noteId: 'vn_4000_keep',
+      title: 'Fresh Keepsake Note',
+      durationSec: 25,
+      sizeBytes: 250_000,
+      createdAtMs: 1_750_000_500_000,
+      sentAtIST: '03 Dec 2026 · 12:05 AM IST',
+    },
+  ];
+
+  const pendingOffline = new Set(['vn_3000_offline']);
+
+  const res = reconcileLocalSentVoiceNotes(
+    receipts,
+    {
+      deletedNoteIds: ['vn_2000_deleted', 'vn_3000_offline'],
+      clearedBeforeMs: 1_750_000_100_000,
+    },
+    pendingOffline,
+  );
+
+  assert.equal(res.changed, true);
+  assert.deepEqual(res.removedNoteIds, ['vn_1000_old', 'vn_2000_deleted']);
+  assert.deepEqual(
+    res.nextReceipts.map((r) => r.noteId),
+    ['vn_3000_offline', 'vn_4000_keep'],
+  );
+
+  // Calling again on already-reconciled receipts is a no-op
+  const res2 = reconcileLocalSentVoiceNotes(
+    res.nextReceipts,
+    {
+      deletedNoteIds: ['vn_2000_deleted', 'vn_3000_offline'],
+      clearedBeforeMs: 1_750_000_100_000,
+    },
+    pendingOffline,
+  );
+  assert.equal(res2.changed, false);
+  assert.deepEqual(res2.removedNoteIds, []);
 });

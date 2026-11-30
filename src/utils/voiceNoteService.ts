@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   onSnapshot,
@@ -15,6 +16,9 @@ import {
 import { db, handleFirestoreError, OperationType } from '../firebase';
 
 export const VOICE_NOTES_COLLECTION = 'developer_voice_notes';
+export const VOICE_NOTE_SYNC_COLLECTION = 'site_config';
+export const VOICE_NOTE_SYNC_DOC_ID = 'voice_note_sync';
+export const VOICE_NOTE_SYNC_MAX_IDS = 100;
 export const VOICE_NOTE_CHUNK_BYTES = 360_000;
 export const VOICE_NOTE_UPLOAD_BATCH_SIZE = 2;
 export const VOICE_NOTE_AUDIO_BITRATE = 128_000;
@@ -30,6 +34,12 @@ export const VOICE_NOTE_MAX_TITLE_LEN = 80;
 export const VOICE_NOTE_MAX_CHUNKS = 200;
 export const VOICE_NOTE_MAX_BYTES = VOICE_NOTE_CHUNK_BYTES * VOICE_NOTE_MAX_CHUNKS;
 export const VOICE_NOTE_LOCAL_RECEIPTS_KEY = 'bauni_sent_voice_notes';
+
+export interface VoiceNoteDeletionSyncState {
+  deletedNoteIds: string[];
+  clearedBeforeMs: number;
+  fromCache?: boolean;
+}
 
 export type VoiceNoteDeviceType = 'Mobile' | 'Tablet' | 'Desktop';
 
@@ -335,19 +345,92 @@ export function readLocalSentVoiceNotes(): LocalSentVoiceNoteReceipt[] {
   }
 }
 
+export function writeLocalSentVoiceNotes(receipts: LocalSentVoiceNoteReceipt[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const trimmed = receipts.slice(0, 20);
+    if (trimmed.length === 0) {
+      window.localStorage.removeItem(VOICE_NOTE_LOCAL_RECEIPTS_KEY);
+    } else {
+      window.localStorage.setItem(VOICE_NOTE_LOCAL_RECEIPTS_KEY, JSON.stringify(trimmed));
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export function appendLocalSentVoiceNote(
   receipt: LocalSentVoiceNoteReceipt,
 ): LocalSentVoiceNoteReceipt[] {
   const existing = readLocalSentVoiceNotes().filter((item) => item.noteId !== receipt.noteId);
   const next = [receipt, ...existing].slice(0, 20);
-  if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem(VOICE_NOTE_LOCAL_RECEIPTS_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore storage quota errors
+  writeLocalSentVoiceNotes(next);
+  return next;
+}
+
+/**
+ * Pure helper: reconciles local sent voice note receipts against live Firestore deletion
+ * tombstones while strictly protecting any voice notes still waiting in the IndexedDB offline outbox.
+ */
+export function reconcileLocalSentVoiceNotes(
+  receipts: LocalSentVoiceNoteReceipt[],
+  syncState: Pick<VoiceNoteDeletionSyncState, 'deletedNoteIds' | 'clearedBeforeMs'>,
+  pendingOfflineNoteIds: ReadonlySet<string> = new Set(),
+): {
+  nextReceipts: LocalSentVoiceNoteReceipt[];
+  removedNoteIds: string[];
+  changed: boolean;
+} {
+  const deletedSet = new Set(
+    Array.isArray(syncState.deletedNoteIds)
+      ? syncState.deletedNoteIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+      : [],
+  );
+  const clearedBefore =
+    typeof syncState.clearedBeforeMs === 'number' &&
+    Number.isFinite(syncState.clearedBeforeMs) &&
+    syncState.clearedBeforeMs > 0
+      ? syncState.clearedBeforeMs
+      : 0;
+
+  const nextReceipts: LocalSentVoiceNoteReceipt[] = [];
+  const removedNoteIds: string[] = [];
+
+  for (const receipt of receipts) {
+    // Never drop notes that are still queued locally for offline upload!
+    if (pendingOfflineNoteIds.has(receipt.noteId)) {
+      nextReceipts.push(receipt);
+      continue;
+    }
+    const isDeletedById = deletedSet.has(receipt.noteId);
+    const isClearedByCutoff = clearedBefore > 0 && receipt.createdAtMs <= clearedBefore;
+    if (isDeletedById || isClearedByCutoff) {
+      removedNoteIds.push(receipt.noteId);
+    } else {
+      nextReceipts.push(receipt);
     }
   }
-  return next;
+
+  return {
+    nextReceipts,
+    removedNoteIds,
+    changed: removedNoteIds.length > 0,
+  };
+}
+
+export function removeLocalSentVoiceNotes(
+  noteIdsToRemove?: string[],
+  clearedBeforeMs = 0,
+): LocalSentVoiceNoteReceipt[] {
+  const current = readLocalSentVoiceNotes();
+  const { nextReceipts, changed } = reconcileLocalSentVoiceNotes(current, {
+    deletedNoteIds: noteIdsToRemove ?? [],
+    clearedBeforeMs,
+  });
+  if (changed) {
+    writeLocalSentVoiceNotes(nextReceipts);
+  }
+  return nextReceipts;
 }
 
 export async function uploadVoiceNoteToFirestore(params: {
@@ -519,7 +602,96 @@ export async function loadOwnerVoiceNoteAudioBlob(note: VoiceNoteMetaRecord): Pr
   }
 }
 
-export async function deleteOwnerVoiceNote(noteId: string): Promise<void> {
+/**
+ * Publishes PII-free deletion tombstones to `/site_config/voice_note_sync` so Anamika's
+ * live page immediately prunes deleted test notes from her Sent Voice Notes list & localStorage.
+ */
+export async function publishVoiceNoteDeletionSync(params: {
+  deletedNoteId?: string;
+  clearedBeforeMs?: number;
+}): Promise<void> {
+  if (!db) return;
+  try {
+    const syncRef = doc(db, VOICE_NOTE_SYNC_COLLECTION, VOICE_NOTE_SYNC_DOC_ID);
+    let prevIds: string[] = [];
+    let prevClearedBeforeMs = 0;
+
+    try {
+      const existingSnap = await getDoc(syncRef);
+      if (existingSnap.exists()) {
+        const d = existingSnap.data();
+        if (Array.isArray(d?.deletedNoteIds)) {
+          prevIds = d.deletedNoteIds.filter(
+            (id): id is string => typeof id === 'string' && id.length >= 4 && id.length <= 128,
+          );
+        }
+        if (typeof d?.clearedBeforeMs === 'number' && Number.isFinite(d.clearedBeforeMs)) {
+          prevClearedBeforeMs = Math.max(0, Math.floor(d.clearedBeforeMs));
+        }
+      }
+    } catch {
+      // Proceed cleanly even if doc does not exist yet
+    }
+
+    const nextIds = params.deletedNoteId
+      ? [params.deletedNoteId, ...prevIds.filter((id) => id !== params.deletedNoteId)].slice(
+          0,
+          VOICE_NOTE_SYNC_MAX_IDS,
+        )
+      : prevIds.slice(0, VOICE_NOTE_SYNC_MAX_IDS);
+
+    const nextClearedBeforeMs =
+      typeof params.clearedBeforeMs === 'number' && Number.isFinite(params.clearedBeforeMs)
+        ? Math.max(prevClearedBeforeMs, Math.floor(params.clearedBeforeMs))
+        : prevClearedBeforeMs;
+
+    await setDoc(syncRef, {
+      deletedNoteIds: nextIds,
+      clearedBeforeMs: nextClearedBeforeMs,
+      updatedAt: serverTimestamp(),
+      updatedAtMs: Math.floor(Date.now()),
+    });
+  } catch {
+    // Non-fatal: never block the actual voice note deletion
+  }
+}
+
+/**
+ * Real-time listener on `/site_config/voice_note_sync` for the main site so deleted
+ * voice notes disappear on both Admin Panel and Main Site without requiring a reload.
+ */
+export function subscribeToVoiceNoteSync(
+  onSync: (state: VoiceNoteDeletionSyncState) => void,
+): Unsubscribe {
+  if (!db) return () => {};
+  const syncRef = doc(db, VOICE_NOTE_SYNC_COLLECTION, VOICE_NOTE_SYNC_DOC_ID);
+  return onSnapshot(
+    syncRef,
+    (snap) => {
+      const fromCache = Boolean(snap.metadata?.fromCache);
+      if (!snap.exists()) return;
+      const d = snap.data();
+      const deletedNoteIds = Array.isArray(d?.deletedNoteIds)
+        ? d.deletedNoteIds.filter(
+            (id): id is string => typeof id === 'string' && id.length >= 4 && id.length <= 128,
+          )
+        : [];
+      const clearedBeforeMs =
+        typeof d?.clearedBeforeMs === 'number' && Number.isFinite(d.clearedBeforeMs)
+          ? Math.max(0, Math.floor(d.clearedBeforeMs))
+          : 0;
+      onSync({ deletedNoteIds, clearedBeforeMs, fromCache });
+    },
+    () => {
+      // Silent offline/permission fallback so main site never surfaces errors
+    },
+  );
+}
+
+export async function deleteOwnerVoiceNote(
+  noteId: string,
+  options?: { skipSyncPublish?: boolean },
+): Promise<void> {
   if (!db) {
     throw new Error('Firestore is unavailable.');
   }
@@ -543,6 +715,11 @@ export async function deleteOwnerVoiceNote(noteId: string): Promise<void> {
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `${VOICE_NOTES_COLLECTION}/${noteId}`);
   }
+
+  removeLocalSentVoiceNotes([noteId]);
+  if (!options?.skipSyncPublish) {
+    await publishVoiceNoteDeletionSync({ deletedNoteId: noteId });
+  }
 }
 
 export async function wipeAllOwnerVoiceNotes(): Promise<number> {
@@ -551,7 +728,10 @@ export async function wipeAllOwnerVoiceNotes(): Promise<number> {
   }
   const notesSnap = await getDocs(collection(db, VOICE_NOTES_COLLECTION));
   for (const noteDoc of notesSnap.docs) {
-    await deleteOwnerVoiceNote(noteDoc.id);
+    await deleteOwnerVoiceNote(noteDoc.id, { skipSyncPublish: true });
   }
+  const clearedBeforeMs = Math.floor(Date.now());
+  removeLocalSentVoiceNotes(undefined, clearedBeforeMs);
+  await publishVoiceNoteDeletionSync({ clearedBeforeMs });
   return notesSnap.docs.length;
 }

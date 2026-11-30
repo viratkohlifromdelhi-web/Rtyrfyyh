@@ -313,6 +313,35 @@
         "updatedAtMs"
       ]
     },
+    "VoiceNoteSyncConfig": {
+      "title": "VoiceNoteSyncConfig",
+      "description": "PII-free voice note deletion tombstone registry stored at /site_config/voice_note_sync so deleted test notes disappear live on both Admin and Main Site.",
+      "type": "object",
+      "properties": {
+        "deletedNoteIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "clearedBeforeMs": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAtMs": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "deletedNoteIds",
+        "clearedBeforeMs",
+        "updatedAt",
+        "updatedAtMs"
+      ]
+    },
     "TapliCounter": {
       "title": "TapliCounter",
       "description": "Global atomic Tapli mini-game counter document stored at site_config/tapli_counter.",
@@ -623,6 +652,12 @@
         "$ref": "#/entities/VaultClaimTimerConfig"
       },
       "description": "Publicly readable 100-hour gift card claim countdown timer. Public create enforces exact 100-hour (360000000ms) cooldown; update and delete strictly restricted to verified site owners."
+    },
+    "/site_config/voice_note_sync": {
+      "schema": {
+        "$ref": "#/entities/VoiceNoteSyncConfig"
+      },
+      "description": "Publicly readable PII-free tombstone IDs for deleted voice notes. Create, update, and delete strictly restricted to verified site owners."
     },
     "/developer_reviews/{reviewId}": {
       "schema": {

@@ -28,7 +28,6 @@ import {
   MODINO_LANDING_LINES,
   MODINO_SNAPBACK_DURATION_MS,
   clampModinoDragOffset,
-  computeDragTiltDeg,
   computeNextIdleIntervalMs,
   createModinoActionParticles,
   getNextTapReactionSpec,
@@ -60,6 +59,52 @@ import {
   computeModinoEntranceDelayMs,
 } from '../utils/preloader';
 import { ModinoAvatarSvg } from './ModinoAvatarSvg';
+import { ModinoOuterRings, ModinoSvgAccessories } from './modino/ModinoAccessories';
+import { ModinoMiniMenu } from './modino/ModinoMiniMenu';
+import { ModinoParticles } from './modino/ModinoParticles';
+import {
+  MODINO_30_LINES,
+  MODINO_CATCH_STARS_DURATION_MS,
+  MODINO_CLOSET_META,
+  MODINO_HEAD_PAT_BAND_PX,
+  MODINO_HEAD_PAT_REVERSALS_REQUIRED,
+  MODINO_HUG_BURST_MS,
+  MODINO_HUG_CHARGE_START_MS,
+  MODINO_MEGA_DURATION_MS,
+  MODINO_MEGA_SCALE,
+  MODINO_PEEK_MAX_MS,
+  MODINO_PEEK_MIN_MS,
+  MODINO_PINCH_SCALE_THRESHOLD,
+  MODINO_XP_REWARDS,
+  addModinoXp,
+  computePinchRatio,
+  createCatchStars,
+  createCrownUnlockParticles,
+  createHugWaveParticles,
+  createSnackCrumbParticles,
+  createStarPopParticles,
+  cycleModinoCloset,
+  detectEarTugZone,
+  detectHeadPatZone,
+  isHorizontalHeadRub,
+  readModinoCloset,
+  readModinoCrownUnlocked,
+  readModinoXp,
+  resolveActiveHeadgear,
+  resolveBroadcastActingMode,
+  writeModinoCloset,
+  writeModinoCrownUnlocked,
+  writeModinoXp,
+  type GestureMode,
+  type ModinoCatchStar,
+  type ModinoClosetAccessory,
+  type ModinoCustomParticle,
+  type ModinoEarTwitch,
+  type ModinoSnackId,
+  type ModinoSpecialEyes,
+} from './modino/modinoTypes';
+import { useModinoPhysics } from './modino/useModinoPhysics';
+import { useModinoSensors } from './modino/useModinoSensors';
 
 interface LiveConfettiParticle {
   id: number;
@@ -200,15 +245,47 @@ export function ModinoPet({
   const [poseOverride, setPoseOverride] = useState<ModinoPoseOverride>('none');
   const [poseAnimKey, setPoseAnimKey] = useState(0);
   const [actionParticles, setActionParticles] = useState<ModinoActionParticle[]>([]);
-  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [dragTiltDeg, setDragTiltDeg] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
-  const [isSnappingBack, setIsSnappingBack] = useState(false);
   const [lastTapAction, setLastTapAction] = useState<string>('idle');
+
+  // Modino 3.0 modular states
+  const [gestureMode, setGestureMode] = useState<GestureMode>('idle');
+  const [isHugCharging, setIsHugCharging] = useState(false);
+  const [isMegaModino, setIsMegaModino] = useState(false);
+  const [isPeekABoo, setIsPeekABoo] = useState(false);
+  const [isMiniMenuOpen, setIsMiniMenuOpen] = useState(false);
+  const [xp, setXp] = useState<number>(() => readModinoXp());
+  const [crownUnlocked, setCrownUnlocked] = useState<boolean>(() => readModinoCrownUnlocked());
+  const [manualCloset, setManualCloset] = useState<ModinoClosetAccessory>(() => readModinoCloset());
+  const [specialEyes, setSpecialEyes] = useState<ModinoSpecialEyes>('none');
+  const [earTwitch, setEarTwitch] = useState<ModinoEarTwitch>('none');
+  const [isPurring, setIsPurring] = useState(false);
+  const [isDizzyWobble, setIsDizzyWobble] = useState(false);
+  const [isBackflipping, setIsBackflipping] = useState(false);
+  const [isChomping, setIsChomping] = useState(false);
+  const [isBalloonRide, setIsBalloonRide] = useState(false);
+  const [isTapliCheer, setIsTapliCheer] = useState(false);
+  const [showSelfieFlash, setShowSelfieFlash] = useState(false);
+  const [catchStars, setCatchStars] = useState<ModinoCatchStar[]>([]);
+  const [customParticles, setCustomParticles] = useState<ModinoCustomParticle[]>([]);
 
   const dockRef = useRef<HTMLDivElement | null>(null);
   const avatarBtnRef = useRef<HTMLButtonElement | null>(null);
   const moodRef = useRef<ModinoMood>('idle');
+
+  const {
+    offset: dragOffset,
+    tiltDeg: dragTiltDeg,
+    isSnappingBack,
+    isFlinging,
+    wallSquash,
+    isDizzySpinning,
+    resetSamples: resetPhysicsSamples,
+    recordPointerSample: recordPhysicsSample,
+    updateDragOffset: updatePhysicsDragOffset,
+    releaseFromDrag: releasePhysicsFromDrag,
+    cancelPhysics,
+  } = useModinoPhysics();
 
   const applyMood = useCallback((nextMood: ModinoMood) => {
     moodRef.current = nextMood;
@@ -273,13 +350,45 @@ export function ModinoPet({
   const lastIdleActivityRef = useRef<ModinoIdleActivity | null>(null);
   const suppressNextClickRef = useRef(false);
 
+  const gestureModeRef = useRef<GestureMode>('idle');
+  gestureModeRef.current = gestureMode;
+  const isPeekABooRef = useRef(isPeekABoo);
+  isPeekABooRef.current = isPeekABoo;
+  const isMiniMenuOpenRef = useRef(isMiniMenuOpen);
+  isMiniMenuOpenRef.current = isMiniMenuOpen;
+  const xpRef = useRef(xp);
+  xpRef.current = xp;
+  const crownUnlockedRef = useRef(crownUnlocked);
+  crownUnlockedRef.current = crownUnlocked;
+  const customParticleIdRef = useRef(1);
+  const catchStarIdRef = useRef(1);
+  const hugChargeTimerRef = useRef<number | null>(null);
+  const hugBurstTimerRef = useRef<number | null>(null);
+  const megaTimerRef = useRef<number | null>(null);
+  const peekTimerRef = useRef<number | null>(null);
+  const starsTimerRef = useRef<number | null>(null);
+  const specialEffectTimerRef = useRef<number | null>(null);
+  const tapliCheerTimerRef = useRef<number | null>(null);
+  const customParticleTimerRef = useRef<number | null>(null);
+  const lastPatHapticMsRef = useRef(0);
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStartDistRef = useRef<number | null>(null);
+
   const pointerSessionRef = useRef<{
     pointerId: number;
     startX: number;
     startY: number;
+    clientStartX: number;
+    clientStartY: number;
     lastX: number;
+    lastY: number;
+    relX: number;
+    relY: number;
     dockRect: ModinoRectLike;
     hasDragged: boolean;
+    rubDir: -1 | 0 | 1;
+    rubReversals: number;
+    rubAnchorX: number;
   } | null>(null);
 
   const clearTimer = (ref: { current: number | null }) => {
@@ -312,20 +421,43 @@ export function ModinoPet({
     clearTimer(dragBubbleTimerRef);
     clearTimer(idleLifeTimerRef);
     clearTimer(actionParticleTimerRef);
+    clearTimer(hugChargeTimerRef);
+    clearTimer(hugBurstTimerRef);
+    clearTimer(megaTimerRef);
+    clearTimer(peekTimerRef);
+    clearTimer(starsTimerRef);
+    clearTimer(specialEffectTimerRef);
+    clearTimer(tapliCheerTimerRef);
+    clearTimer(customParticleTimerRef);
     setLiveConfetti([]);
     setActionParticles([]);
+    setCustomParticles([]);
+    setCatchStars([]);
     setPoseOverride('none');
     setBlushLevel('normal');
     setIsDragging(false);
-    setIsSnappingBack(false);
-    setDragOffset({ x: 0, y: 0 });
-    setDragTiltDeg(0);
+    setGestureMode('idle');
+    setIsHugCharging(false);
+    setIsMegaModino(false);
+    setIsPeekABoo(false);
+    setSpecialEyes('none');
+    setEarTwitch('none');
+    setIsPurring(false);
+    setIsDizzyWobble(false);
+    setIsBackflipping(false);
+    setIsChomping(false);
+    setIsBalloonRide(false);
+    setIsTapliCheer(false);
+    setShowSelfieFlash(false);
+    cancelPhysics();
     pointerSessionRef.current = null;
+    activePointersRef.current.clear();
+    pinchStartDistRef.current = null;
     isLiveBroadcastActiveRef.current = false;
     setIsBubbleLive(false);
     setActiveLiveMood(null);
     clearAllHeartTimers();
-  }, [clearAllHeartTimers]);
+  }, [cancelPhysics, clearAllHeartTimers]);
 
   const spawnActionParticles = useCallback((theme: ModinoParticleTheme) => {
     if (!isActiveRef.current || isTuckedRef.current) return;
@@ -647,7 +779,10 @@ export function ModinoPet({
       clearTimer(poseResetTimerRef);
       clearTimer(blushResetTimerRef);
       setPoseOverride('none');
-      setBlushLevel('normal');
+      setBlushLevel(record.mood === 'whisper' ? 'super' : 'normal');
+      setSpecialEyes(record.mood === 'tease' ? 'wink_selfie' : 'none');
+      setIsPeekABoo(false);
+      setIsMiniMenuOpen(false);
 
       const avatarMood = LIVE_MOOD_TO_AVATAR_MOOD[record.mood];
       isLiveBroadcastActiveRef.current = true;
@@ -701,6 +836,8 @@ export function ModinoPet({
         isLiveBroadcastActiveRef.current = false;
         setIsBubbleLive(false);
         setActiveLiveMood(null);
+        setSpecialEyes('none');
+        setBlushLevel('normal');
         setBubbleText(null);
         setIsBubbleSleepy(false);
         scheduleSleepCountdown();
@@ -827,6 +964,33 @@ export function ModinoPet({
         hasGreetedRef.current = true;
         hasEnteredRef.current = true;
         setHasEntered(true);
+      }
+
+      if (detail.category === 'tapli_milestone') {
+        clearTimer(tapliCheerTimerRef);
+        setIsTapliCheer(true);
+        tapliCheerTimerRef.current = window.setTimeout(() => {
+          tapliCheerTimerRef.current = null;
+          setIsTapliCheer(false);
+        }, 3200);
+
+        if (detail.source === 'tapli-overdrive' && !detail.customReaction) {
+          showReaction(
+            {
+              mood: 'jump',
+              text: MODINO_30_LINES.tapliOverdrive,
+              sfx: 'jump',
+            },
+            {
+              triggerRipple: true,
+              logAnalytics: false,
+              heartTrigger: 'category',
+              heartMood: 'jump',
+              category: 'tapli_milestone',
+            },
+          );
+          return;
+        }
       }
 
       if (detail.customReaction) {
@@ -1235,32 +1399,456 @@ export function ModinoPet({
     }, DRAG_BUBBLE_CYCLE_MS);
   }, [showTemporaryStatusBubble]);
 
+  const spawnCustomParticles = useCallback((items: ModinoCustomParticle[], clearAfterMs = 1400) => {
+    if (!isActiveRef.current || isTuckedRef.current) return;
+    clearTimer(customParticleTimerRef);
+    setCustomParticles(items);
+    customParticleTimerRef.current = window.setTimeout(() => {
+      customParticleTimerRef.current = null;
+      setCustomParticles([]);
+    }, clearAfterMs);
+  }, []);
+
+  const awardFriendshipXp = useCallback(
+    (delta: number) => {
+      const result = addModinoXp(xpRef.current, delta, crownUnlockedRef.current);
+      xpRef.current = result.nextXp;
+      setXp(result.nextXp);
+      writeModinoXp(result.nextXp);
+      if (result.justUnlockedCrown) {
+        crownUnlockedRef.current = true;
+        setCrownUnlocked(true);
+        writeModinoCrownUnlocked(true);
+        setManualCloset('golden_crown');
+        writeModinoCloset('golden_crown');
+        spawnCustomParticles(
+          createCrownUnlockParticles(() => customParticleIdRef.current++, prefersReducedMotion()),
+          1500,
+        );
+        try {
+          haptics.success();
+        } catch {
+          // silent
+        }
+        playUiSfx('wake_chirp');
+        if (!isLiveBroadcastActiveRef.current) {
+          showTemporaryStatusBubble(MODINO_30_LINES.crownUnlocked, 3600);
+        }
+      }
+    },
+    [showTemporaryStatusBubble, spawnCustomParticles],
+  );
+
+  // Modino 3.0 Sensor & Ambient Hook (Eye-Tracking, Shake-to-Dizzy, Battery, Section Costumes, Music, IST Pajamas, Opt-in Mic Bounce)
+  const triggerDizzySpell = useCallback(
+    (line: string, durationMs = 2500) => {
+      if (!isActiveRef.current || isTuckedRef.current || isLiveBroadcastActiveRef.current) return;
+      clearTimer(specialEffectTimerRef);
+      setIsPeekABoo(false);
+      setSpecialEyes('dizzy');
+      setIsDizzyWobble(true);
+      applyMood('surprised');
+      showTemporaryStatusBubble(line, durationMs);
+      try {
+        haptics.light();
+      } catch {
+        // silent
+      }
+      playUiSfx('giggle');
+      specialEffectTimerRef.current = window.setTimeout(() => {
+        specialEffectTimerRef.current = null;
+        setSpecialEyes('none');
+        setIsDizzyWobble(false);
+        if (moodRef.current !== 'sleepy_zzz' && !isDraggingRef.current) {
+          applyMood('idle');
+        }
+      }, durationMs);
+    },
+    [applyMood, showTemporaryStatusBubble],
+  );
+
+  const sensors = useModinoSensors({
+    enabled: isActive && hasEntered,
+    isTucked,
+    avatarRef: avatarBtnRef,
+    onShakeDizzy: () => triggerDizzySpell(MODINO_30_LINES.shakeDizzy, 2500),
+    onLowBatteryYawn: () => {
+      if (isLiveBroadcastActiveRef.current || isDraggingRef.current) return;
+      showTemporaryStatusBubble(MODINO_30_LINES.lowBattery, 3200);
+    },
+    onMicMessage: (msg) => {
+      if (!isLiveBroadcastActiveRef.current) {
+        showTemporaryStatusBubble(msg, 2400);
+      }
+    },
+  });
+
+  // Feature #8: Peek-a-Boo Mode (45s to 65s untouched idle -> slides behind left edge)
+  useEffect(() => {
+    if (!isActive || isTucked || !hasEntered) {
+      clearTimer(peekTimerRef);
+      return;
+    }
+
+    let cancelled = false;
+    const schedulePeek = () => {
+      clearTimer(peekTimerRef);
+      if (cancelled) return;
+      const delayMs =
+        MODINO_PEEK_MIN_MS + Math.round(Math.random() * (MODINO_PEEK_MAX_MS - MODINO_PEEK_MIN_MS));
+      peekTimerRef.current = window.setTimeout(() => {
+        peekTimerRef.current = null;
+        if (cancelled) return;
+        if (
+          isActiveRef.current &&
+          !isTuckedRef.current &&
+          !isDraggingRef.current &&
+          !isSnappingBackRef.current &&
+          !isLiveBroadcastActiveRef.current &&
+          !isMiniMenuOpenRef.current &&
+          gestureModeRef.current === 'idle' &&
+          moodRef.current === 'idle' &&
+          !bubbleVisibleRef.current
+        ) {
+          setIsPeekABoo(true);
+        }
+        schedulePeek();
+      }, delayMs);
+    };
+
+    schedulePeek();
+    return () => {
+      cancelled = true;
+      clearTimer(peekTimerRef);
+    };
+  }, [isActive, isTucked, hasEntered]);
+
+  // Mini-Menu Action Handlers (Feed, Closet, Catch Stars, Selfie, Balloon Top Ride)
+  const handleFeedSnack = useCallback(
+    (snackId: ModinoSnackId) => {
+      if (!isActiveRef.current || isTuckedRef.current) return;
+      setIsPeekABoo(false);
+      clearTimer(specialEffectTimerRef);
+      setIsChomping(true);
+      setBlushLevel('blush');
+      applyMood('happy_smile');
+      spawnCustomParticles(
+        createSnackCrumbParticles(
+          () => customParticleIdRef.current++,
+          snackId,
+          prefersReducedMotion(),
+        ),
+        1250,
+      );
+      try {
+        haptics.tap();
+      } catch {
+        // silent
+      }
+      playUiSfx('giggle');
+      showTemporaryStatusBubble(MODINO_30_LINES.snackYum, 2600);
+      awardFriendshipXp(MODINO_XP_REWARDS.feed_snack);
+
+      specialEffectTimerRef.current = window.setTimeout(() => {
+        specialEffectTimerRef.current = null;
+        setIsChomping(false);
+        setBlushLevel('normal');
+        if (moodRef.current !== 'sleepy_zzz') applyMood('idle');
+      }, 1350);
+    },
+    [applyMood, awardFriendshipXp, showTemporaryStatusBubble, spawnCustomParticles],
+  );
+
+  const handleCycleCloset = useCallback(() => {
+    setIsPeekABoo(false);
+    const next = cycleModinoCloset(manualCloset, crownUnlockedRef.current);
+    setManualCloset(next);
+    writeModinoCloset(next);
+    try {
+      haptics.tap();
+    } catch {
+      // silent
+    }
+    playUiSfx('toggle_click');
+    setPoseOverride('mini_hop');
+    setPoseAnimKey((k) => k + 1);
+    showTemporaryStatusBubble(MODINO_CLOSET_META[next].reactionLine, 2400);
+    clearTimer(poseResetTimerRef);
+    poseResetTimerRef.current = window.setTimeout(() => {
+      poseResetTimerRef.current = null;
+      setPoseOverride('none');
+    }, 620);
+  }, [manualCloset, showTemporaryStatusBubble]);
+
+  const handleStartCatchStars = useCallback(() => {
+    if (!isActiveRef.current || isTuckedRef.current) return;
+    setIsPeekABoo(false);
+    clearTimer(starsTimerRef);
+    const spawned = createCatchStars(() => catchStarIdRef.current++);
+    setCatchStars(spawned);
+    applyMood('jump');
+    showTemporaryStatusBubble(MODINO_30_LINES.starsStart, 2200);
+    try {
+      haptics.light();
+    } catch {
+      // silent
+    }
+    playUiSfx('surprise_bling');
+
+    starsTimerRef.current = window.setTimeout(() => {
+      starsTimerRef.current = null;
+      setCatchStars((prev) => {
+        if (prev.some((s) => !s.popped)) {
+          showTemporaryStatusBubble(MODINO_30_LINES.starsTimeout, 2200);
+        }
+        return [];
+      });
+    }, MODINO_CATCH_STARS_DURATION_MS);
+  }, [applyMood, showTemporaryStatusBubble]);
+
+  const handlePopCatchStar = useCallback(
+    (star: ModinoCatchStar) => {
+      try {
+        haptics.tap();
+      } catch {
+        // silent
+      }
+      playUiSfx('wake_chirp');
+      spawnCustomParticles(
+        createStarPopParticles(
+          () => customParticleIdRef.current++,
+          star.x + 14,
+          star.y + 14,
+          prefersReducedMotion(),
+        ),
+        900,
+      );
+
+      setCatchStars((prev) => {
+        const updated = prev.map((s) => (s.id === star.id ? { ...s, popped: true } : s));
+        const remaining = updated.filter((s) => !s.popped).length;
+        if (remaining === 0 && prev.length > 0) {
+          clearTimer(starsTimerRef);
+          clearTimer(specialEffectTimerRef);
+          setIsBackflipping(true);
+          setBlushLevel('super');
+          applyMood('laugh');
+          spawnCustomParticles(
+            createHugWaveParticles(() => customParticleIdRef.current++, prefersReducedMotion()),
+            1450,
+          );
+          try {
+            haptics.success();
+          } catch {
+            // silent
+          }
+          playUiSfx('wake_chirp');
+          showTemporaryStatusBubble(MODINO_30_LINES.starsVictory, 3200);
+          awardFriendshipXp(MODINO_XP_REWARDS.catch_stars_win);
+          specialEffectTimerRef.current = window.setTimeout(() => {
+            specialEffectTimerRef.current = null;
+            setIsBackflipping(false);
+            setBlushLevel('normal');
+            if (moodRef.current !== 'sleepy_zzz') applyMood('idle');
+          }, 1050);
+          return [];
+        }
+        return updated;
+      });
+    },
+    [applyMood, awardFriendshipXp, showTemporaryStatusBubble, spawnCustomParticles],
+  );
+
+  const handleTriggerSelfie = useCallback(() => {
+    if (!isActiveRef.current || isTuckedRef.current) return;
+    setIsPeekABoo(false);
+    clearTimer(specialEffectTimerRef);
+    setSpecialEyes('wink_selfie');
+    setBlushLevel('blush');
+    setShowSelfieFlash(true);
+    applyMood('happy_smile');
+    try {
+      haptics.light();
+    } catch {
+      // silent
+    }
+    playUiSfx('surprise_bling');
+    showTemporaryStatusBubble(MODINO_30_LINES.selfiePose, 2400);
+    awardFriendshipXp(MODINO_XP_REWARDS.selfie);
+
+    window.setTimeout(() => setShowSelfieFlash(false), 600);
+    specialEffectTimerRef.current = window.setTimeout(() => {
+      specialEffectTimerRef.current = null;
+      setSpecialEyes('none');
+      setBlushLevel('normal');
+      if (moodRef.current !== 'sleepy_zzz') applyMood('idle');
+    }, 1700);
+  }, [applyMood, awardFriendshipXp, showTemporaryStatusBubble]);
+
+  const handleBalloonRide = useCallback(() => {
+    if (!isActiveRef.current || isTuckedRef.current) return;
+    setIsPeekABoo(false);
+    clearTimer(specialEffectTimerRef);
+    setIsBalloonRide(true);
+    applyMood('happy_smile');
+    try {
+      haptics.light();
+    } catch {
+      // silent
+    }
+    playUiSfx('jump');
+    showTemporaryStatusBubble(MODINO_30_LINES.balloonRide, 2400);
+    awardFriendshipXp(MODINO_XP_REWARDS.balloon_ride);
+
+    try {
+      window.scrollTo({
+        top: 0,
+        behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      });
+    } catch {
+      window.scrollTo(0, 0);
+    }
+
+    specialEffectTimerRef.current = window.setTimeout(() => {
+      specialEffectTimerRef.current = null;
+      setIsBalloonRide(false);
+      if (moodRef.current !== 'sleepy_zzz') applyMood('idle');
+    }, 1850);
+  }, [applyMood, awardFriendshipXp, showTemporaryStatusBubble]);
+
+  // Strict Single-Active-Gesture State Machine (Head Pats, Long-Press Hug, Ear Tug, Drag/Fling, Pinch Mega-Modino)
+  const triggerLongPressHugBurst = useCallback(() => {
+    clearTimer(hugChargeTimerRef);
+    clearTimer(hugBurstTimerRef);
+    setIsHugCharging(false);
+    setGestureMode('long_press_hug');
+    setBlushLevel('super');
+    applyMood('happy_smile');
+    setPoseOverride('mini_hop');
+    setPoseAnimKey((k) => k + 1);
+    spawnCustomParticles(
+      createHugWaveParticles(() => customParticleIdRef.current++, prefersReducedMotion()),
+      1450,
+    );
+    try {
+      haptics.success();
+    } catch {
+      // silent
+    }
+    playUiSfx('awww_chime');
+    showTemporaryStatusBubble(MODINO_30_LINES.hugBurst, 3000);
+    awardFriendshipXp(MODINO_XP_REWARDS.long_press_hug);
+
+    clearTimer(blushResetTimerRef);
+    blushResetTimerRef.current = window.setTimeout(() => {
+      blushResetTimerRef.current = null;
+      setBlushLevel('normal');
+      setPoseOverride('none');
+      setGestureMode('idle');
+      if (moodRef.current !== 'sleepy_zzz') applyMood('idle');
+    }, 1800);
+  }, [applyMood, awardFriendshipXp, showTemporaryStatusBubble, spawnCustomParticles]);
+
   const handleAvatarPointerDown = useCallback(
     (e: ReactPointerEvent<HTMLButtonElement>) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       const btn = avatarBtnRef.current;
       if (!btn) return;
 
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      // Two-finger pinch detection -> arbitrate immediately into pinch_mega candidate
+      if (activePointersRef.current.size === 2) {
+        const pts = Array.from(activePointersRef.current.values());
+        pinchStartDistRef.current = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        clearTimer(hugChargeTimerRef);
+        clearTimer(hugBurstTimerRef);
+        setIsHugCharging(false);
+        return;
+      }
+
+      if (isPeekABooRef.current) {
+        setIsPeekABoo(false);
+        suppressNextClickRef.current = true;
+        window.setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 360);
+        setPoseOverride('mini_hop');
+        setPoseAnimKey((k) => k + 1);
+        applyMood('happy_smile');
+        playUiSfx('wake_chirp');
+        try {
+          haptics.tap();
+        } catch {
+          // silent
+        }
+        showTemporaryStatusBubble(MODINO_30_LINES.peekFound, 2400);
+        awardFriendshipXp(MODINO_XP_REWARDS.peek_found);
+        clearTimer(poseResetTimerRef);
+        poseResetTimerRef.current = window.setTimeout(() => {
+          poseResetTimerRef.current = null;
+          setPoseOverride('none');
+          if (moodRef.current !== 'sleepy_zzz') applyMood('idle');
+        }, 720);
+        return;
+      }
+
       clearTimer(snapBackTimerRef);
-      setIsSnappingBack(false);
+      clearTimer(hugChargeTimerRef);
+      clearTimer(hugBurstTimerRef);
+      resetPhysicsSamples();
+      recordPhysicsSample(e.clientX, e.clientY, performance.now());
 
       const rect = btn.getBoundingClientRect();
-      // Anchor rect to Modino's un-translated home dock coordinates
       const homeRect: ModinoRectLike = {
         left: rect.left - dragOffset.x,
         top: rect.top - dragOffset.y,
         width: rect.width,
         height: rect.height,
       };
+      const relX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+      const relY = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.5;
 
+      setGestureMode('pending');
       pointerSessionRef.current = {
         pointerId: e.pointerId,
         startX: e.clientX - dragOffset.x,
         startY: e.clientY - dragOffset.y,
+        clientStartX: e.clientX,
+        clientStartY: e.clientY,
         lastX: e.clientX,
+        lastY: e.clientY,
+        relX,
+        relY,
         dockRect: homeRect,
         hasDragged: false,
+        rubDir: 0,
+        rubReversals: 0,
+        rubAnchorX: e.clientX,
       };
+
+      // Feature #2: Long-Press Hug charge at 350ms, burst at 1800ms if stationary < 8px
+      hugChargeTimerRef.current = window.setTimeout(() => {
+        hugChargeTimerRef.current = null;
+        if (gestureModeRef.current !== 'pending' || !pointerSessionRef.current) return;
+        setIsHugCharging(true);
+        try {
+          haptics.light();
+        } catch {
+          // silent
+        }
+      }, MODINO_HUG_CHARGE_START_MS);
+
+      hugBurstTimerRef.current = window.setTimeout(() => {
+        hugBurstTimerRef.current = null;
+        if (gestureModeRef.current !== 'pending' || !pointerSessionRef.current) return;
+        pointerSessionRef.current = null;
+        suppressNextClickRef.current = true;
+        window.setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 420);
+        triggerLongPressHugBurst();
+      }, MODINO_HUG_BURST_MS);
 
       try {
         btn.setPointerCapture(e.pointerId);
@@ -1268,24 +1856,133 @@ export function ModinoPet({
         // Synthetic events in automated browsers may not support pointer capture
       }
     },
-    [dragOffset.x, dragOffset.y],
+    [
+      applyMood,
+      awardFriendshipXp,
+      dragOffset.x,
+      dragOffset.y,
+      recordPhysicsSample,
+      resetPhysicsSamples,
+      showTemporaryStatusBubble,
+      triggerLongPressHugBurst,
+    ],
   );
 
   const handleAvatarPointerMove = useCallback(
     (e: ReactPointerEvent<HTMLButtonElement>) => {
+      if (activePointersRef.current.has(e.pointerId)) {
+        activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      // Feature #5: Two-Finger Pinch to Mega-Modino (ratio > 1.35 -> scale 1.85 for 5s)
+      if (activePointersRef.current.size >= 2 && pinchStartDistRef.current) {
+        const pts = Array.from(activePointersRef.current.values());
+        const currDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        if (
+          computePinchRatio(currDist, pinchStartDistRef.current) > MODINO_PINCH_SCALE_THRESHOLD &&
+          gestureModeRef.current !== 'pinch_mega'
+        ) {
+          pinchStartDistRef.current = null;
+          pointerSessionRef.current = null;
+          clearTimer(hugChargeTimerRef);
+          clearTimer(hugBurstTimerRef);
+          setIsHugCharging(false);
+          setGestureMode('pinch_mega');
+          setIsMegaModino(true);
+          applyMood('jump');
+          try {
+            haptics.success();
+          } catch {
+            // silent
+          }
+          playUiSfx('surprise_bling');
+          showTemporaryStatusBubble(MODINO_30_LINES.megaModino, 2800);
+          awardFriendshipXp(MODINO_XP_REWARDS.mega_modino);
+          clearTimer(megaTimerRef);
+          megaTimerRef.current = window.setTimeout(() => {
+            megaTimerRef.current = null;
+            setIsMegaModino(false);
+            setGestureMode('idle');
+            if (moodRef.current !== 'sleepy_zzz') applyMood('idle');
+          }, MODINO_MEGA_DURATION_MS);
+        }
+        return;
+      }
+
       const session = pointerSessionRef.current;
       if (!session || session.pointerId !== e.pointerId) return;
+
+      const moveDxFromStart = e.clientX - session.clientStartX;
+      const moveDyFromStart = e.clientY - session.clientStartY;
+
+      // Cancel hug charge as soon as pointer moves >= 8px
+      if (isDragThresholdExceeded(moveDxFromStart, moveDyFromStart)) {
+        clearTimer(hugChargeTimerRef);
+        clearTimer(hugBurstTimerRef);
+        setIsHugCharging(false);
+      }
+
+      // Feature #1: Head Pats (Rub to Purr) — top 42% head zone + horizontal back-and-forth rub
+      if (gestureModeRef.current === 'head_pat') {
+        const now = performance.now();
+        if (now - lastPatHapticMsRef.current >= 350) {
+          lastPatHapticMsRef.current = now;
+          try {
+            haptics.tap();
+          } catch {
+            // silent
+          }
+          emitMicroHearts({ trigger: 'direct_tap', mood: 'shy_blush' });
+        }
+        return;
+      }
+
+      if (
+        gestureModeRef.current === 'pending' &&
+        detectHeadPatZone(session.relY) &&
+        Math.abs(moveDxFromStart) <= MODINO_HEAD_PAT_BAND_PX
+      ) {
+        const stepDx = e.clientX - session.lastX;
+        const stepDy = e.clientY - session.lastY;
+        if (isHorizontalHeadRub(stepDx, stepDy)) {
+          const dir: -1 | 1 = stepDx > 0 ? 1 : -1;
+          if (session.rubDir !== 0 && dir !== session.rubDir) {
+            session.rubReversals += 1;
+          }
+          session.rubDir = dir;
+          session.lastX = e.clientX;
+          session.lastY = e.clientY;
+          if (session.rubReversals >= MODINO_HEAD_PAT_REVERSALS_REQUIRED) {
+            setGestureMode('head_pat');
+            setIsPurring(true);
+            setSpecialEyes('purr');
+            setBlushLevel('blush');
+            lastPatHapticMsRef.current = performance.now();
+            try {
+              haptics.tap();
+            } catch {
+              // silent
+            }
+            playUiSfx('awww_chime');
+            emitMicroHearts({ trigger: 'direct_tap', mood: 'shy_blush' });
+            showTemporaryStatusBubble(MODINO_30_LINES.headPat, 2600);
+            awardFriendshipXp(MODINO_XP_REWARDS.head_pat);
+          }
+          return;
+        }
+      }
 
       const rawDx = e.clientX - session.startX;
       const rawDy = e.clientY - session.startY;
 
       if (!session.hasDragged) {
-        if (!isDragThresholdExceeded(rawDx, rawDy)) {
+        if (!isDragThresholdExceeded(moveDxFromStart, moveDyFromStart)) {
           return;
         }
         session.hasDragged = true;
+        setGestureMode('drag');
         setIsDragging(true);
-        setIsSnappingBack(false);
+        setIsMiniMenuOpen(false);
         clearTimer(sleepTimerRef);
         clearTimer(sleepMutterTimerRef);
         clearTimer(moodResetTimerRef);
@@ -1311,8 +2008,10 @@ export function ModinoPet({
         }
       }
 
-      const vx = e.clientX - session.lastX;
+      const deltaX = e.clientX - session.lastX;
       session.lastX = e.clientX;
+      session.lastY = e.clientY;
+      recordPhysicsSample(e.clientX, e.clientY, performance.now());
 
       const clamped = clampModinoDragOffset({
         dx: rawDx,
@@ -1323,14 +2022,30 @@ export function ModinoPet({
         marginPx: 14,
       });
 
-      setDragOffset(clamped);
-      setDragTiltDeg(computeDragTiltDeg(vx));
+      updatePhysicsDragOffset(clamped.x, clamped.y, deltaX);
     },
-    [applyMood, scheduleDragBubbleCycle, showTemporaryStatusBubble],
+    [
+      applyMood,
+      awardFriendshipXp,
+      emitMicroHearts,
+      recordPhysicsSample,
+      scheduleDragBubbleCycle,
+      showTemporaryStatusBubble,
+      updatePhysicsDragOffset,
+    ],
   );
 
   const finishPointerSession = useCallback(
     (e: ReactPointerEvent<HTMLButtonElement>, cancelled: boolean) => {
+      activePointersRef.current.delete(e.pointerId);
+      if (activePointersRef.current.size < 2) {
+        pinchStartDistRef.current = null;
+      }
+
+      clearTimer(hugChargeTimerRef);
+      clearTimer(hugBurstTimerRef);
+      setIsHugCharging(false);
+
       const session = pointerSessionRef.current;
       if (!session || session.pointerId !== e.pointerId) return;
       pointerSessionRef.current = null;
@@ -1343,6 +2058,22 @@ export function ModinoPet({
         // silent
       }
 
+      // Finishing a Head Pat rub
+      if (gestureModeRef.current === 'head_pat') {
+        suppressNextClickRef.current = true;
+        window.setTimeout(() => {
+          suppressNextClickRef.current = false;
+        }, 360);
+        setIsPurring(false);
+        setSpecialEyes('none');
+        setBlushLevel('normal');
+        setGestureMode('idle');
+        if (moodRef.current !== 'sleepy_zzz') applyMood('idle');
+        scheduleSleepCountdown();
+        return;
+      }
+
+      // Finishing a Drag -> Delegate to 120Hz physics hook (Gentle Snap-Back OR Fast Wall-Bounce Fling)
       if (session.hasDragged) {
         suppressNextClickRef.current = true;
         window.setTimeout(() => {
@@ -1351,23 +2082,13 @@ export function ModinoPet({
 
         clearTimer(dragBubbleTimerRef);
         setIsDragging(false);
-        setIsSnappingBack(true);
-        setDragOffset({ x: 0, y: 0 });
-        setDragTiltDeg(0);
 
-        try {
-          haptics.modinoSnapBack();
-        } catch {
-          // silent
-        }
-
-        const snapDuration = prefersReducedMotion() ? 60 : MODINO_SNAPBACK_DURATION_MS;
-        clearTimer(snapBackTimerRef);
-        snapBackTimerRef.current = window.setTimeout(() => {
-          snapBackTimerRef.current = null;
-          setIsSnappingBack(false);
+        const triggerLandingSquash = () => {
+          setGestureMode('idle');
           if (!isActiveRef.current || isTuckedRef.current) return;
 
+          setSpecialEyes('none');
+          setIsDizzyWobble(false);
           setPoseOverride('snap_land');
           setPoseAnimKey((k) => k + 1);
           setBlushLevel('blush');
@@ -1398,21 +2119,91 @@ export function ModinoPet({
           }, 1900);
 
           scheduleSleepCountdown();
-        }, snapDuration);
+        };
+
+        releasePhysicsFromDrag({
+          currentOffset: dragOffset,
+          dockRect: session.dockRect,
+          viewportW: window.innerWidth,
+          viewportH: window.innerHeight,
+          reducedMotion: prefersReducedMotion(),
+          onGentleSnapStart: () => {
+            try {
+              haptics.modinoSnapBack();
+            } catch {
+              // silent
+            }
+          },
+          onFlingStart: () => {
+            try {
+              haptics.modinoSnapBack();
+            } catch {
+              // silent
+            }
+            playUiSfx('jump');
+          },
+          onWallBounce: () => {
+            try {
+              haptics.tap();
+            } catch {
+              // silent
+            }
+            playUiSfx('toggle_click');
+          },
+          onDizzyStart: () => {
+            setSpecialEyes('dizzy');
+            setIsDizzyWobble(true);
+            showTemporaryStatusBubble(MODINO_30_LINES.flingDizzy, 1600);
+          },
+          onLanded: triggerLandingSquash,
+        });
         return;
       }
+
+      setGestureMode('idle');
 
       if (!cancelled) {
         suppressNextClickRef.current = true;
         window.setTimeout(() => {
           suppressNextClickRef.current = false;
         }, 380);
+
+        // Feature #4: Ear Tug Reaction (quick tap on left or right ear zone)
+        const earHit = detectEarTugZone(session.relX, session.relY);
+        if (earHit) {
+          clearTimer(specialEffectTimerRef);
+          setEarTwitch(earHit);
+          setBlushLevel('blush');
+          applyMood('shy_blush');
+          try {
+            haptics.tap();
+          } catch {
+            // silent
+          }
+          playUiSfx('giggle');
+          showTemporaryStatusBubble(
+            earHit === 'left' ? MODINO_30_LINES.earTugLeft : MODINO_30_LINES.earTugRight,
+            2200,
+          );
+          awardFriendshipXp(MODINO_XP_REWARDS.ear_tug);
+          specialEffectTimerRef.current = window.setTimeout(() => {
+            specialEffectTimerRef.current = null;
+            setEarTwitch('none');
+            setBlushLevel('normal');
+            if (moodRef.current !== 'sleepy_zzz') applyMood('idle');
+          }, 900);
+          return;
+        }
+
         executeLivelyTap();
       }
     },
     [
       applyMood,
+      awardFriendshipXp,
+      dragOffset,
       executeLivelyTap,
+      releasePhysicsFromDrag,
       scheduleSleepCountdown,
       showTemporaryStatusBubble,
       spawnActionParticles,
@@ -1501,12 +2292,43 @@ export function ModinoPet({
     );
   }
 
+  const activeHeadgear = resolveActiveHeadgear({
+    manualCloset,
+    sectionProp: sensors.sectionProp,
+    isMidnightPajama: sensors.isMidnightPajama,
+    crownUnlocked,
+  });
+  const hideDefaultBow =
+    activeHeadgear === 'party_hat' ||
+    activeHeadgear === 'golden_crown' ||
+    activeHeadgear === 'pink_bow' ||
+    activeHeadgear === 'nightcap' ||
+    activeHeadgear === 'tapli_helmet';
+  const broadcastAct = isBubbleLive ? resolveBroadcastActingMode(activeLiveMood) : 'none';
+
+  const wallSquashScale =
+    wallSquash === 'horizontal'
+      ? 'scale(0.82, 1.18)'
+      : wallSquash === 'vertical'
+        ? 'scale(1.18, 0.82)'
+        : isMegaModino
+          ? `scale(${MODINO_MEGA_SCALE})`
+          : isHugCharging
+            ? 'scale(1.16)'
+            : 'scale(1)';
+
+  const peekTranslateX = isPeekABoo && !isDragging && !isFlinging ? '-38%' : '0px';
+
   const dragTransformStyle: CSSProperties = {
-    transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) rotate(${dragTiltDeg}deg)`,
+    transform: `translate3d(calc(${dragOffset.x}px + ${peekTranslateX}), ${dragOffset.y}px, 0) rotate(${dragTiltDeg}deg) ${wallSquashScale}`,
+    transformOrigin: 'bottom left',
     transition: isSnappingBack
       ? `transform ${MODINO_SNAPBACK_DURATION_MS}ms cubic-bezier(0.34, 1.56, 0.64, 1)`
-      : 'none',
-    willChange: isDragging || isSnappingBack ? 'transform' : undefined,
+      : isMegaModino || isHugCharging || isPeekABoo
+        ? 'transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1)'
+        : 'none',
+    willChange:
+      isDragging || isSnappingBack || isFlinging || isMegaModino ? 'transform' : undefined,
   };
 
   return (
@@ -1517,6 +2339,10 @@ export function ModinoPet({
       data-pose={poseOverride}
       data-blush={blushLevel}
       data-dragging={isDragging ? 'true' : 'false'}
+      data-gesture-mode={gestureMode}
+      data-headgear={activeHeadgear}
+      data-xp={xp}
+      data-peek-a-boo={isPeekABoo ? 'true' : 'false'}
       data-last-action={lastTapAction}
       data-modino-entered={hasEntered ? 'true' : 'false'}
       data-sleep-state={mood === 'sleepy_zzz' ? 'sleeping' : 'awake'}
@@ -1531,7 +2357,7 @@ export function ModinoPet({
         bottom: 'calc(clamp(12px, 2.2vmin, 24px) + var(--safe-bottom))',
       }}
     >
-      {/* Main Interactive Modino Character + Speech Bubble + Particles (translates smoothly during drag & elastic snap-back) */}
+      {/* Main Interactive Modino Character + Speech Bubble + Particles (translates smoothly during drag, fling & elastic snap-back) */}
       <div
         data-testid="modino-drag-stage"
         className={`relative flex flex-col items-center ${
@@ -1539,8 +2365,8 @@ export function ModinoPet({
         }`}
         style={dragTransformStyle}
       >
-        {/* Crisp Pastel Speech Bubble anchored above and to the right of Modino */}
-        {bubbleText && (
+        {/* Crisp Pastel Speech Bubble anchored above and to the right of Modino (hidden while Mini-Menu is open unless LIVE) */}
+        {bubbleText && (!isMiniMenuOpen || isBubbleLive) && (
           <button
             key={bubbleKey}
             type="button"
@@ -1745,6 +2571,13 @@ export function ModinoPet({
           })}
         </div>
 
+        {/* Modino 3.0 GPU Burst Particles & Interactive Catch-the-Stars targets */}
+        <ModinoParticles
+          particles={customParticles}
+          catchStars={catchStars}
+          onPopStar={handlePopCatchStar}
+        />
+
         <button
           ref={avatarBtnRef}
           type="button"
@@ -1754,7 +2587,7 @@ export function ModinoPet({
           onPointerMove={handleAvatarPointerMove}
           onPointerUp={(e) => finishPointerSession(e, false)}
           onPointerCancel={(e) => finishPointerSession(e, true)}
-          aria-label="Tap or drag Modino companion pet"
+          aria-label="Tap, rub, hug, or drag Modino companion pet"
           className={`relative flex items-center justify-center rounded-full border-0 bg-transparent p-0 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#D94B7D] ${
             isDragging ? 'cursor-grabbing' : 'cursor-grab'
           }`}
@@ -1764,6 +2597,11 @@ export function ModinoPet({
             touchAction: 'none',
           }}
         >
+          <ModinoOuterRings
+            isCharging={sensors.isCharging}
+            isHugCharging={isHugCharging}
+            showSelfieFlash={showSelfieFlash}
+          />
           <span
             key={
               isBubbleLive && activeLiveMood
@@ -1782,16 +2620,36 @@ export function ModinoPet({
               paused={!isActive}
               blushLevel={blushLevel}
               poseOverride={poseOverride}
+              eyeOffset={sensors.eyeOffset}
+              specialEyes={specialEyes}
+              earTwitch={earTwitch}
+              soundBounceLevel={sensors.soundBounceLevel}
+              isMusicBouncing={sensors.isMusicPlaying && mood === 'idle'}
+              isPurring={isPurring}
+              isDizzyWobble={isDizzyWobble || isDizzySpinning}
+              isBackflipping={isBackflipping}
+              isChomping={isChomping}
+              isBalloonRide={isBalloonRide}
+              hideDefaultBow={hideDefaultBow}
+              accessoriesNode={
+                <ModinoSvgAccessories
+                  headgear={activeHeadgear}
+                  showHeadphones={sensors.isMusicPlaying}
+                  broadcastAct={broadcastAct}
+                  isBalloonRide={isBalloonRide}
+                  isTapliCheer={isTapliCheer}
+                />
+              }
             />
           </span>
         </button>
       </div>
 
-      {/* Layer 9: Compact Modino Name Label + Clean Edge-Tuck Control anchored at home dock */}
+      {/* Layer 9: Compact Modino Name Label + Collapsible ✨ Mini-Menu + Clean Edge-Tuck Control */}
       <div
-        className={`-mt-2 flex items-center justify-center self-center transition-opacity duration-200 ${
+        className={`-mt-2 flex items-center justify-center gap-1 self-center transition-opacity duration-200 ${
           hasEntered ? 'pointer-events-auto' : 'pointer-events-none'
-        } ${isDragging ? 'opacity-45' : 'opacity-100'}`}
+        } ${isDragging || isFlinging ? 'opacity-45' : 'opacity-100'}`}
       >
         <span
           data-testid="modino-name-pill"
@@ -1800,13 +2658,36 @@ export function ModinoPet({
           Modino
         </span>
 
+        <ModinoMiniMenu
+          isOpen={isMiniMenuOpen}
+          onToggleOpen={() => {
+            setIsPeekABoo(false);
+            setIsMiniMenuOpen((prev) => !prev);
+          }}
+          onClose={() => setIsMiniMenuOpen(false)}
+          xp={xp}
+          crownUnlocked={crownUnlocked}
+          manualCloset={manualCloset}
+          isCatchStarsActive={catchStars.length > 0}
+          isMicBounceOn={sensors.isMicBounceOn}
+          avatarRef={avatarBtnRef}
+          onFeedSnack={handleFeedSnack}
+          onCycleCloset={handleCycleCloset}
+          onStartCatchStars={handleStartCatchStars}
+          onTriggerSelfie={handleTriggerSelfie}
+          onBalloonRide={handleBalloonRide}
+          onToggleMicBounce={() => {
+            void sensors.toggleMicBounce();
+          }}
+        />
+
         <button
           type="button"
           data-testid="modino-tuck-btn"
           onClick={handleTuck}
           aria-label="Hide Modino to left edge"
           title="Hide Modino"
-          className="-ml-0.5 group flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full cursor-pointer focus-visible:outline-2 focus-visible:outline-[#D94B7D]"
+          className="-ml-1 group flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full cursor-pointer focus-visible:outline-2 focus-visible:outline-[#D94B7D]"
         >
           <span className="flex h-[20px] w-[20px] sm:h-[24px] sm:w-[24px] items-center justify-center rounded-full border border-[rgba(217,75,125,0.22)] bg-[rgba(255,253,250,0.95)] text-[#7A4A63] shadow-xs transition-colors group-hover:border-[#D94B7D] group-hover:text-[#3A1233] group-active:scale-95">
             <X className="h-2.5 w-2.5 sm:h-3 sm:w-3" aria-hidden="true" />

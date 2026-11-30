@@ -26,6 +26,17 @@ import {
   formatCompactIST,
   type HerTapliBreakdown,
 } from '../../utils/adminHelpers';
+import {
+  VAULT_CLAIM_DURATION_MS,
+  parseCustomTimerDurationMs,
+} from '../../utils/vaultClaimTimer';
+
+const VAULT_TIMER_PRESETS = [
+  { id: '1m', label: '+1 min', ms: 60 * 1000 },
+  { id: '1h', label: '1 hr', ms: 60 * 60 * 1000 },
+  { id: '24h', label: '24 hrs', ms: 24 * 60 * 60 * 1000 },
+  { id: '100h', label: '100 hrs', ms: VAULT_CLAIM_DURATION_MS },
+] as const;
 
 interface AdminTapliControlsTabProps {
   globalTaplis: number;
@@ -47,6 +58,7 @@ interface AdminTapliControlsTabProps {
   vaultTimerError: string | null;
   onResetVaultTimer: () => void;
   onInstantUnlockVaultTimer: () => void;
+  onSetCustomVaultTimer: (remainingMs: number) => void;
   // Pre Midnight 2 Min Show Preview Launcher
   onPreviewMidnightShow?: (startSec: 240 | 180 | 120 | 30) => void;
   // Remote Modino Live Broadcast props
@@ -86,6 +98,7 @@ export function AdminTapliControlsTab({
   vaultTimerError,
   onResetVaultTimer,
   onInstantUnlockVaultTimer,
+  onSetCustomVaultTimer,
   onPreviewMidnightShow,
   broadcastMessage,
   broadcastMood,
@@ -105,7 +118,12 @@ export function AdminTapliControlsTab({
 }: AdminTapliControlsTabProps) {
   const [exactInput, setExactInput] = useState('');
   const [confirmResetTapli, setConfirmResetTapli] = useState(false);
+  const [customHoursInput, setCustomHoursInput] = useState('1');
+  const [customMinutesInput, setCustomMinutesInput] = useState('0');
   const broadcastTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const parsedCustomTimerMs = parseCustomTimerDurationMs(customHoursInput, customMinutesInput);
+  const canApplyCustomTimer = !mutatingVaultTimer && parsedCustomTimerMs !== null;
 
   const stage = getTapliStage(globalTaplis);
   const sanitizedPreview = sanitizeLiveBroadcastMessage(broadcastMessage);
@@ -527,6 +545,84 @@ export function AdminTapliControlsTab({
             {vaultTimerUnlockISTLabel}
           </p>
         )}
+
+        {/* Custom Timer Adjustment + 1-Tap Quick Presets */}
+        <div
+          data-testid="admin-vault-custom-timer-box"
+          className="space-y-2.5 rounded-xl border border-white/[0.08] bg-[#110B14]/75 p-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <span className="text-[11px] font-semibold text-[#DEC8FF]">
+              Custom Remaining Time (0 to 100 hrs)
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {VAULT_TIMER_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  data-testid={`admin-vault-preset-${preset.id}`}
+                  disabled={mutatingVaultTimer}
+                  onClick={() => onSetCustomVaultTimer(preset.ms)}
+                  className="cursor-pointer rounded-full border border-[#C6A3FF]/30 bg-[#C6A3FF]/10 px-2.5 py-1 text-[10.5px] font-semibold text-[#E8DBFF] transition-colors hover:border-[#F3C969]/55 hover:bg-[#F3C969]/18 hover:text-[#FDE68A] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-2">
+            <label className="flex min-w-[82px] flex-1 flex-col gap-1 sm:max-w-[110px]">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#B9A3B3]">
+                Hours
+              </span>
+              <input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                max={100}
+                step="any"
+                data-testid="admin-vault-custom-hours-input"
+                value={customHoursInput}
+                onChange={(e) => setCustomHoursInput(e.target.value)}
+                placeholder="0 to 100"
+                className="min-h-[36px] w-full rounded-xl border border-white/12 bg-[#1B1220] px-2.5 py-1.5 font-mono text-xs text-[#FAF4F7] outline-none transition-colors focus:border-[#C6A3FF]/65"
+              />
+            </label>
+
+            <label className="flex min-w-[82px] flex-1 flex-col gap-1 sm:max-w-[110px]">
+              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#B9A3B3]">
+                Minutes
+              </span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={59}
+                step="1"
+                data-testid="admin-vault-custom-minutes-input"
+                value={customMinutesInput}
+                onChange={(e) => setCustomMinutesInput(e.target.value)}
+                placeholder="0 to 59"
+                className="min-h-[36px] w-full rounded-xl border border-white/12 bg-[#1B1220] px-2.5 py-1.5 font-mono text-xs text-[#FAF4F7] outline-none transition-colors focus:border-[#C6A3FF]/65"
+              />
+            </label>
+
+            <button
+              type="button"
+              data-testid="admin-vault-apply-custom-btn"
+              disabled={!canApplyCustomTimer}
+              onClick={() => {
+                if (parsedCustomTimerMs !== null) {
+                  onSetCustomVaultTimer(parsedCustomTimerMs);
+                }
+              }}
+              className="inline-flex min-h-[36px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#C6A3FF]/45 bg-[#C6A3FF]/18 px-3.5 py-1.5 text-xs font-bold text-[#F4ECFF] transition-colors hover:bg-[#C6A3FF]/28 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none"
+            >
+              <span>{mutatingVaultTimer ? 'Syncing...' : 'Apply Custom Time ⏱️'}</span>
+            </button>
+          </div>
+        </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
