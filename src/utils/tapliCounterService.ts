@@ -25,6 +25,10 @@ export const TAPLI_LOCAL_STORAGE_KEY = 'bauni_tapli_session_total';
 export const TAPLI_FLUSH_ACTIVE_MS = 1100;
 export const TAPLI_FLUSH_IDLE_MS = 650;
 export const TAPLI_MAX_BATCH_SIZE = 500;
+export const TAPLI_LOCAL_TAP_GUARD_MS = 2000;
+export const TAPLI_RETRY_BACKOFF_MS = 3500;
+
+export type TapliServerSyncKind = 'initial' | 'local_flush' | 'remote_up' | 'admin_override';
 
 export interface TapliCounterSnapshot {
   serverCount: number;
@@ -33,6 +37,9 @@ export interface TapliCounterSnapshot {
   displayedGlobalCount: number;
   hasSynced: boolean;
   offlineFallback: boolean;
+  isFlushing: boolean;
+  lastLocalTapAtMs: number;
+  lastServerSyncKind: TapliServerSyncKind;
 }
 
 export interface TapliSyncScheduler {
@@ -45,9 +52,12 @@ export interface TapliSyncControllerOptions {
   activeFlushMs?: number;
   idleFlushMs?: number;
   maxBatchSize?: number;
+  localTapGuardMs?: number;
+  retryBackoffMs?: number;
   initialServerCount?: number;
   initialHasSynced?: boolean;
   scheduler?: TapliSyncScheduler;
+  now?: () => number;
   onChange?: (snapshot: TapliCounterSnapshot) => void;
   persistPending?: (totalLocalBackup: number) => void;
 }
@@ -93,25 +103,41 @@ export function writeLocalTapliBackup(value: number): void {
 
 /**
  * Pure, framework-agnostic optimistic batching controller so every rapid tap updates UI
- * instantaneously while writes stay safely below Firestore's 1-write/sec document ceiling.
+ * instantaneously with strict one-way-up monotonicity while writes serialize single-flight
+ * safely below Firestore's 1-write/sec document ceiling.
+ *
+ * Downward overrides (Admin "Reset to 0" or "Set Exact Count") are ONLY applied when an
+ * authoritative server snapshot arrives while the queue is completely idle (`pendingDelta === 0`,
+ * `inFlightDelta === 0`, `!isFlushing`) AND at least `localTapGuardMs` (2000ms) has elapsed
+ * since the user's last local tap.
  */
 export function createTapliSyncController(
   options: TapliSyncControllerOptions,
 ): TapliSyncController {
   const activeFlushMs = options.activeFlushMs ?? TAPLI_FLUSH_ACTIVE_MS;
   const idleFlushMs = options.idleFlushMs ?? TAPLI_FLUSH_IDLE_MS;
-  const maxBatchSize = Math.max(1, Math.min(TAPLI_MAX_BATCH_SIZE, options.maxBatchSize ?? TAPLI_MAX_BATCH_SIZE));
+  const maxBatchSize = Math.max(
+    1,
+    Math.min(TAPLI_MAX_BATCH_SIZE, options.maxBatchSize ?? TAPLI_MAX_BATCH_SIZE),
+  );
+  const localTapGuardMs = Math.max(0, options.localTapGuardMs ?? TAPLI_LOCAL_TAP_GUARD_MS);
+  const retryBackoffMs = Math.max(250, options.retryBackoffMs ?? TAPLI_RETRY_BACKOFF_MS);
   const scheduler = options.scheduler ?? defaultScheduler;
+  const nowFn = options.now ?? (() => Date.now());
 
   let serverCount = Math.max(0, Math.floor(options.initialServerCount ?? 0));
   let pendingDelta = 0;
   let inFlightDelta = 0;
+  let isFlushing = false;
+  let lastLocalTapAtMs = 0;
+  let lastServerSyncKind: TapliServerSyncKind = 'initial';
   let hasSynced = Boolean(options.initialHasSynced);
   let offlineFallback = false;
   let disposed = false;
 
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let activeTimer: ReturnType<typeof setTimeout> | null = null;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
   const getSnapshot = (): TapliCounterSnapshot => ({
     serverCount,
@@ -120,6 +146,9 @@ export function createTapliSyncController(
     displayedGlobalCount: serverCount + pendingDelta + inFlightDelta,
     hasSynced,
     offlineFallback,
+    isFlushing,
+    lastLocalTapAtMs,
+    lastServerSyncKind,
   });
 
   const emit = (): TapliCounterSnapshot => {
@@ -137,10 +166,24 @@ export function createTapliSyncController(
       scheduler.clearTimeout(activeTimer);
       activeTimer = null;
     }
+    if (retryTimer !== null) {
+      scheduler.clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  };
+
+  const isLocalTapProtected = (): boolean => {
+    if (pendingDelta > 0 || inFlightDelta > 0 || isFlushing) {
+      return true;
+    }
+    if (lastLocalTapAtMs > 0 && nowFn() - lastLocalTapAtMs < localTapGuardMs) {
+      return true;
+    }
+    return false;
   };
 
   const flushNow = async (): Promise<void> => {
-    if (inFlightDelta > 0 || pendingDelta <= 0) {
+    if (isFlushing || inFlightDelta > 0 || pendingDelta <= 0) {
       return;
     }
 
@@ -150,16 +193,19 @@ export function createTapliSyncController(
     const targetServerFloor = serverCount + batch;
     pendingDelta -= batch;
     inFlightDelta = batch;
+    isFlushing = true;
     emit();
 
     try {
       await options.flushBatch(batch);
       // Advance local server baseline to at least targetServerFloor (immune to double-counting
-      // even if an onSnapshot update arrived concurrently during the in-flight write)
+      // or rollbacks even if an onSnapshot update arrived concurrently during the in-flight write)
       serverCount = Math.max(serverCount, targetServerFloor);
       inFlightDelta = 0;
+      isFlushing = false;
       offlineFallback = false;
       hasSynced = true;
+      lastServerSyncKind = 'local_flush';
       options.persistPending?.(serverCount + pendingDelta);
       emit();
 
@@ -171,18 +217,32 @@ export function createTapliSyncController(
         }, activeFlushMs);
       }
     } catch {
-      // Never lose taps on transient network hiccups — restore batch back to pending queue
+      // Never lose taps or roll back count on transient network hiccups:
+      // restore batch back into pending queue and schedule clean retry
       pendingDelta += batch;
       inFlightDelta = 0;
+      isFlushing = false;
       offlineFallback = true;
       hasSynced = true;
       options.persistPending?.(serverCount + pendingDelta);
       emit();
+
+      if (!disposed && pendingDelta > 0 && retryTimer === null) {
+        retryTimer = scheduler.setTimeout(() => {
+          retryTimer = null;
+          void flushNow();
+        }, retryBackoffMs);
+      }
     }
   };
 
   const scheduleFlush = () => {
     if (disposed) return;
+
+    if (retryTimer !== null) {
+      scheduler.clearTimeout(retryTimer);
+      retryTimer = null;
+    }
 
     // Reset short idle pause timer so tapping stops -> quick 650ms flush
     if (idleTimer !== null) {
@@ -205,6 +265,8 @@ export function createTapliSyncController(
   const recordTap = (count = 1): TapliCounterSnapshot => {
     const delta = Math.max(1, Math.floor(count));
     pendingDelta += delta;
+    lastLocalTapAtMs = nowFn();
+    lastServerSyncKind = 'local_flush';
     options.persistPending?.(serverCount + pendingDelta + inFlightDelta);
     const snap = emit();
     scheduleFlush();
@@ -217,14 +279,29 @@ export function createTapliSyncController(
   ): TapliCounterSnapshot => {
     const safeServer = Math.max(0, Math.floor(nextServerCount));
     const isAuthoritative = Boolean(applyOpts?.authoritative);
-    if (isAuthoritative && inFlightDelta === 0) {
-      // Authoritative live snapshot from Firestore (or same-browser admin action):
-      // faithfully reflects admin Reset to 0 AND downward/upward Set Exact Count!
-      serverCount = safeServer;
+    const protectedLocal = isLocalTapProtected();
+
+    if (isAuthoritative && !protectedLocal) {
+      // Authoritative live snapshot from Firestore while completely idle (>= 2s after last tap):
+      // faithfully reflects Admin "Reset to 0" AND downward/upward "Set Exact Count"
+      if (safeServer < serverCount) {
+        serverCount = safeServer;
+        lastServerSyncKind = 'admin_override';
+      } else if (safeServer > serverCount) {
+        serverCount = safeServer;
+        lastServerSyncKind = 'remote_up';
+      }
     } else {
-      // Protect in-flight local batches or offline cache reads from regressing optimistically
-      serverCount = Math.max(safeServer, serverCount);
+      // Strict one-way-up guard: NEVER roll serverCount backward while local taps are pending,
+      // in-flight, flushing, within the 2s local tap guard window, or from non-authoritative cache
+      if (safeServer > serverCount) {
+        serverCount = safeServer;
+        if (!protectedLocal) {
+          lastServerSyncKind = 'remote_up';
+        }
+      }
     }
+
     hasSynced = true;
     offlineFallback = false;
     options.persistPending?.(serverCount + pendingDelta + inFlightDelta);
@@ -240,7 +317,7 @@ export function createTapliSyncController(
   const dispose = (): void => {
     disposed = true;
     clearTimers();
-    if (pendingDelta > 0 && inFlightDelta === 0) {
+    if (pendingDelta > 0 && !isFlushing && inFlightDelta === 0) {
       void flushNow();
     }
   };
@@ -261,6 +338,7 @@ export function createTapliSyncController(
  *   - Keys strictly `['totalTaplis', 'updatedAt', 'updatedAtMs']`
  *   - `batchDelta` clamped to `1..500`
  *   - `updatedAt: serverTimestamp()` (`request.time`)
+ *   - `updatedAtMs: Math.floor(Date.now())` (valid integer epoch ms)
  */
 export async function flushTapliBatchToFirestore(batchDelta: number): Promise<void> {
   const safeBatch = Math.max(1, Math.min(TAPLI_MAX_BATCH_SIZE, Math.floor(batchDelta)));
@@ -275,7 +353,7 @@ export async function flushTapliBatchToFirestore(batchDelta: number): Promise<vo
       {
         totalTaplis: increment(safeBatch),
         updatedAt: serverTimestamp(),
-        updatedAtMs: Date.now(),
+        updatedAtMs: Math.floor(Date.now()),
       },
       { merge: true },
     );
@@ -294,7 +372,7 @@ export interface LiveTapliCounterHandle {
 
 /**
  * Connects the optimistic batched Tapli sync controller to live Firestore `onSnapshot`
- * updates and browser `visibilitychange` flush hooks.
+ * updates and browser `visibilitychange` / `online` flush hooks.
  */
 export function connectLiveTapliCounter(
   onChange: (snapshot: TapliCounterSnapshot) => void,
@@ -304,25 +382,9 @@ export function connectLiveTapliCounter(
   const controller = createTapliSyncController({
     flushBatch: async (batchDelta) => {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-        try {
-          const { enqueueOfflineTapliDelta } = await import('./offlineQueue');
-          await enqueueOfflineTapliDelta(batchDelta);
-        } catch {
-          // Silent
-        }
-        return;
+        throw new Error('Device is offline');
       }
-      try {
-        await flushTapliBatchToFirestore(batchDelta);
-      } catch (err) {
-        try {
-          const { enqueueOfflineTapliDelta } = await import('./offlineQueue');
-          await enqueueOfflineTapliDelta(batchDelta);
-          return;
-        } catch {
-          throw err;
-        }
-      }
+      await flushTapliBatchToFirestore(batchDelta);
     },
     initialServerCount: localBackup,
     initialHasSynced: !db,
@@ -337,7 +399,8 @@ export function connectLiveTapliCounter(
     unsubscribeSnapshot = onSnapshot(
       ref,
       (snap) => {
-        // Ignore local latency-compensated pending-write echoes so inFlightDelta is never double-counted
+        // Always ignore local latency-compensated pending-write echoes so inFlightDelta
+        // is never double-counted or rolled back mid-write
         if (snap.metadata?.hasPendingWrites) {
           return;
         }
@@ -351,7 +414,8 @@ export function connectLiveTapliCounter(
           return;
         }
         const raw = snap.data()?.totalTaplis;
-        const count = typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 0;
+        const count =
+          typeof raw === 'number' && Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 0;
         controller.applyServerCount(count, { authoritative: !fromCache });
       },
       (error) => {
@@ -363,9 +427,29 @@ export function connectLiveTapliCounter(
     controller.markOfflineFallback();
   }
 
+  const persistRemainingOfflineOnExit = () => {
+    const snap = controller.getSnapshot();
+    if (
+      snap.pendingDelta > 0 &&
+      typeof navigator !== 'undefined' &&
+      navigator.onLine === false
+    ) {
+      const deltaToPersist = snap.pendingDelta;
+      void import('./offlineQueue')
+        .then(({ enqueueOfflineTapliDelta }) => enqueueOfflineTapliDelta(deltaToPersist))
+        .catch(() => {
+          // Silent
+        });
+    }
+  };
+
   const handleVisibilityChange = () => {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-      void controller.flushNow();
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        persistRemainingOfflineOnExit();
+      } else {
+        void controller.flushNow();
+      }
     }
   };
 
@@ -404,7 +488,11 @@ export function connectLiveTapliCounter(
       }
       unsubscribeSnapshot?.();
       unsubscribeSnapshot = null;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        persistRemainingOfflineOnExit();
+      }
       controller.dispose();
     },
   };
 }
+

@@ -160,6 +160,8 @@ export function InfinityVaultSection({
   );
   const [timerNowMs, setTimerNowMs] = useState<number>(() => Date.now());
   const [startingClaimTimer, setStartingClaimTimer] = useState(false);
+  const isClaimWritingRef = useRef(false);
+  const lastLocalClaimAtRef = useRef(0);
   const prevTimerStateRef = useRef<'ready' | 'counting' | 'unlocked'>(
     evaluateVaultTimerState(readLocalVaultClaimTimer(), Date.now()).state,
   );
@@ -170,6 +172,7 @@ export function InfinityVaultSection({
 
   // Live Firestore subscription for /site_config/vault_claim_timer (syncs admin Reset, Custom Adjust & Instant Unlock live)
   useEffect(() => {
+    const VAULT_LOCAL_CLAIM_GUARD_MS = 2500;
     const unsub = subscribeToVaultClaimTimer(
       (cloudRecord, existsInCloud, meta) => {
         if (existsInCloud && cloudRecord) {
@@ -178,14 +181,19 @@ export function InfinityVaultSection({
           setTimerNowMs(Date.now());
         } else if (!existsInCloud) {
           const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
-          if (!meta?.fromCache && isOnline) {
-            // Authoritative server confirmation that Admin deleted/reset the timer -> immediately return to State A!
+          const isRecentlyClaimedLocally =
+            isClaimWritingRef.current ||
+            (lastLocalClaimAtRef.current > 0 &&
+              Date.now() - lastLocalClaimAtRef.current < VAULT_LOCAL_CLAIM_GUARD_MS);
+
+          if (!meta?.fromCache && isOnline && !isRecentlyClaimedLocally) {
+            // Authoritative server confirmation (while idle) that Admin deleted/reset the timer -> immediately return to State A!
             clearLocalVaultClaimTimer();
             setClaimTimerRecord(null);
             setTimerNowMs(Date.now());
             prevTimerStateRef.current = 'ready';
           } else {
-            // Offline cache miss: keep localStorage fallback safely
+            // Offline cache miss or in-flight local claim write -> keep locked State B safely
             setClaimTimerRecord((prev) => prev ?? readLocalVaultClaimTimer());
           }
         }
@@ -1095,7 +1103,9 @@ export function InfinityVaultSection({
 
   // State A -> State B: Start 100-hour Gift Card Claim Cooldown (localStorage + Firestore)
   const handleStartClaimCooldown = useCallback(async () => {
-    if (startingClaimTimer) return;
+    if (startingClaimTimer || isClaimWritingRef.current) return;
+    isClaimWritingRef.current = true;
+    lastLocalClaimAtRef.current = Date.now();
     setStartingClaimTimer(true);
     try {
       haptics.success();
@@ -1109,6 +1119,7 @@ export function InfinityVaultSection({
     }
 
     const freshRecord = createVaultClaimTimer(Date.now());
+    writeLocalVaultClaimTimer(freshRecord);
     setClaimTimerRecord(freshRecord);
     setTimerNowMs(Date.now());
 
@@ -1130,9 +1141,12 @@ export function InfinityVaultSection({
 
     try {
       const synced = await startVaultClaimTimerInCloud(freshRecord);
+      lastLocalClaimAtRef.current = Date.now();
+      writeLocalVaultClaimTimer(synced.record);
       setClaimTimerRecord(synced.record);
       setTimerNowMs(Date.now());
     } finally {
+      isClaimWritingRef.current = false;
       setStartingClaimTimer(false);
     }
   }, [onRevealConfetti, startingClaimTimer]);

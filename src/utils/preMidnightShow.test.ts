@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  EARLY_MODINO_EYEBROW,
+  EARLY_MODINO_FLASH_COPY,
+  EARLY_MODINO_FLASH_DURATION_MS,
   MODINO_DEBUT_COPY,
   PHASE_B_EYEBROW,
   PREFLIGHT_HYPE_MESSAGES,
@@ -69,6 +72,89 @@ test('Phase 2 (modino_debut) transitions through entrance, playground, and farew
   const farewellLastSec = computePreMidnightState(121);
   assert.equal(farewellLastSec.phase, 'modino_debut');
   assert.equal(farewellLastSec.modinoSubStage, 'farewell');
+});
+
+test('Early Modino debut triggers during 11:56 when allPermissionsReady is true with dynamic 12s entrance and strict IST clock lock', () => {
+  assert.equal(EARLY_MODINO_FLASH_DURATION_MS, 750);
+
+  // Permissions completed at 11:56:22 (elapsedSec = 22, remainingSec = 218)
+  const earlyStart = computePreMidnightState(218, {
+    allPermissionsReady: true,
+    modinoStartedAtElapsedSec: 22,
+  });
+  assert.equal(earlyStart.phase, 'modino_debut');
+  assert.equal(earlyStart.elapsedSec, 22);
+  assert.equal(earlyStart.modinoSubStage, 'entrance');
+
+  // 11 seconds into early entrance (elapsedSec = 33, remainingSec = 207) -> still entrance (< 12s)
+  const earlyEntranceEnd = computePreMidnightState(207, {
+    allPermissionsReady: true,
+    modinoStartedAtElapsedSec: 22,
+  });
+  assert.equal(earlyEntranceEnd.phase, 'modino_debut');
+  assert.equal(earlyEntranceEnd.modinoSubStage, 'entrance');
+
+  // 12 seconds after early start (elapsedSec = 34, remainingSec = 206) -> interactive playground
+  const earlyPlayground = computePreMidnightState(206, {
+    allPermissionsReady: true,
+    modinoStartedAtElapsedSec: 22,
+  });
+  assert.equal(earlyPlayground.phase, 'modino_debut');
+  assert.equal(earlyPlayground.modinoSubStage, 'playground');
+
+  // Bonus playground continues past 11:57:00 all the way until 11:57:55 (remainingSec = 126 -> playground)
+  const bonusPlaygroundLate = computePreMidnightState(126, {
+    allPermissionsReady: true,
+    modinoStartedAtElapsedSec: 22,
+  });
+  assert.equal(bonusPlaygroundLate.phase, 'modino_debut');
+  assert.equal(bonusPlaygroundLate.modinoSubStage, 'playground');
+
+  // Farewell remains strictly locked to 11:57:55 (remainingSec = 125)
+  const lockedFarewell = computePreMidnightState(125, {
+    allPermissionsReady: true,
+    modinoStartedAtElapsedSec: 22,
+  });
+  assert.equal(lockedFarewell.phase, 'modino_debut');
+  assert.equal(lockedFarewell.modinoSubStage, 'farewell');
+
+  // Phase 3 (11:58:00) and Phase 4 (11:59:30) stay strictly locked to IST remainingSec
+  const lockedStory = computePreMidnightState(120, {
+    allPermissionsReady: true,
+    modinoStartedAtElapsedSec: 22,
+  });
+  assert.equal(lockedStory.phase, 'story');
+  assert.equal(lockedStory.beatIndex, 0);
+
+  const lockedFinale = computePreMidnightState(30, {
+    allPermissionsReady: true,
+    modinoStartedAtElapsedSec: 22,
+  });
+  assert.equal(lockedFinale.phase, 'finale30');
+  assert.equal(lockedFinale.displayCountdownDigit, 30);
+});
+
+test('Incomplete permissions wait cleanly on Phase 1 until 11:57:00 then auto-advance to Modino entrance', () => {
+  const stillWaiting = computePreMidnightState(181, {
+    allPermissionsReady: false,
+    modinoStartedAtElapsedSec: null,
+  });
+  assert.equal(stillWaiting.phase, 'preflight');
+  assert.equal(stillWaiting.modinoSubStage, null);
+
+  const autoAdvance = computePreMidnightState(180, {
+    allPermissionsReady: false,
+    modinoStartedAtElapsedSec: null,
+  });
+  assert.equal(autoAdvance.phase, 'modino_debut');
+  assert.equal(autoAdvance.modinoSubStage, 'entrance');
+
+  const standardPlayground = computePreMidnightState(168, {
+    allPermissionsReady: false,
+    modinoStartedAtElapsedSec: null,
+  });
+  assert.equal(standardPlayground.phase, 'modino_debut');
+  assert.equal(standardPlayground.modinoSubStage, 'playground');
 });
 
 test('Phase 3 (story) preserves all 6 Morgan beats identically between 120s and 31s', () => {
@@ -151,6 +237,8 @@ test('all user-facing Pre-Midnight copy obeys strict zero-dash rule', () => {
   }
 
   const modinoStrings: string[] = [
+    EARLY_MODINO_FLASH_COPY,
+    EARLY_MODINO_EYEBROW,
     MODINO_DEBUT_COPY.eyebrow,
     MODINO_DEBUT_COPY.title,
     MODINO_DEBUT_COPY.introLine,

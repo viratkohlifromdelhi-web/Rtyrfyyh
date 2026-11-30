@@ -2,9 +2,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Mic, Sparkles, Volume2, X } from 'lucide-react';
 import { computeCountdownParts, UNLOCK_TIME_MS } from '../utils/midnightLock';
 import {
+  EARLY_MODINO_EYEBROW,
+  EARLY_MODINO_FLASH_COPY,
+  EARLY_MODINO_FLASH_DURATION_MS,
   MODINO_DEBUT_COPY,
+  PHASE_2_START_ELAPSED_SEC,
   PHASE_B_EYEBROW,
   PRE_MIDNIGHT_STORY_BEATS,
+  PRE_MIDNIGHT_WINDOW_SEC,
   type PreMidnightPhase,
   type PreMidnightStartSec,
   computePreMidnightState,
@@ -12,20 +17,7 @@ import {
   getFinaleSubtitle,
   getPreflightHypeMessage,
 } from '../utils/preMidnightShow';
-import {
-  MODINO_SNAPBACK_DURATION_MS,
-  type ModinoActionParticle,
-  type ModinoBlushLevel,
-  type ModinoPoseOverride,
-  clampModinoDragOffset,
-  computeDragTiltDeg,
-  createModinoActionParticles,
-  getNextTapReactionSpec,
-  isDragThresholdExceeded,
-  isRapidDoubleTap,
-} from '../utils/modinoPhysics';
-import type { ModinoMood } from '../utils/modinoReactions';
-import { ModinoAvatarSvg } from './ModinoAvatarSvg';
+import { ModinoPet, type ModinoExternalCue } from './ModinoPet';
 import { haptics } from '../utils/haptics';
 import { playUiSfx } from '../utils/uiSoundEngine';
 import { soundEngine } from '../utils/soundEngine';
@@ -220,57 +212,40 @@ export function PreMidnightShow({
   const [micStatus, setMicStatus] = useState<'idle' | 'requesting' | 'granted' | 'fallback'>('idle');
   const [volumeTested, setVolumeTested] = useState(false);
   const [volumeConfirmed, setVolumeConfirmed] = useState(false);
+  const [isEarlyDebutFlashing, setIsEarlyDebutFlashing] = useState(false);
+  const [modinoStartedAtElapsedSec, setModinoStartedAtElapsedSec] = useState<number | null>(null);
   const [sparkleChargePct, setSparkleChargePct] = useState(0);
   const [sparkleTapCount, setSparkleTapCount] = useState(0);
   const [sparkleBursts, setSparkleBursts] = useState<SparkleBurstItem[]>([]);
   const sparkleBurstIdRef = useRef(1);
 
-  // Phase 2 (Modino Debut & Playground) interactive state
-  const [modinoMood, setModinoMood] = useState<ModinoMood>('greeting');
-  const [modinoBlush, setModinoBlush] = useState<ModinoBlushLevel>('normal');
-  const [modinoPose, setModinoPose] = useState<ModinoPoseOverride>('none');
-  const [modinoTapRippleKey, setModinoTapRippleKey] = useState(0);
-  const [modinoBubble, setModinoBubble] = useState<string>(
-    'Hi Anamika! Ready for your 17th birthday? ✨',
-  );
-  const [modinoParticles, setModinoParticles] = useState<ModinoActionParticle[]>([]);
-  const [modinoEntranceKey, setModinoEntranceKey] = useState(0);
-
-  // Drag & elastic snap-back state for Phase 2 Modino arena
-  const [dragOffset, setDragOffset] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [dragTiltDeg, setDragTiltDeg] = useState(0);
-  const [isDraggingModino, setIsDraggingModino] = useState(false);
-  const [isSnappingBack, setIsSnappingBack] = useState(false);
-
+  // Phase 2 (Full Modino 3.0 Debut & Playground) scripted cues + arena ref
+  const [modinoDebutCue, setModinoDebutCue] = useState<ModinoExternalCue | null>(null);
+  const [modinoInstanceKey, setModinoInstanceKey] = useState(0);
+  const modinoCueKeyRef = useRef(1);
   const arenaRef = useRef<HTMLDivElement | null>(null);
-  const modinoButtonRef = useRef<HTMLDivElement | null>(null);
-  const dragSessionRef = useRef<{
-    pointerId: number;
-    startX: number;
-    startY: number;
-    lastX: number;
-    lastTime: number;
-    moved: boolean;
-    dockRect: { left: number; top: number; width: number; height: number };
-    arenaW: number;
-    arenaH: number;
-  } | null>(null);
-  const lastTapMsRef = useRef<number | null>(null);
-  const tapStepRef = useRef(0);
-  const modinoParticleIdRef = useRef(1);
-  const poseResetTimerRef = useRef<number | null>(null);
-  const snapBackTimerRef = useRef<number | null>(null);
+  const earlyFlashTimerRef = useRef<number | null>(null);
+  const remainingSecRef = useRef<number>(remainingSec);
+  remainingSecRef.current = remainingSec;
 
   const completedRef = useRef(false);
   const lastBeatIndexRef = useRef<number>(-1);
   const lastFinaleDigitRef = useRef<number>(-1);
   const lastPhaseRef = useRef<PreMidnightPhase | null>(null);
   const farewellTriggeredRef = useRef(false);
+  const earlyUnlockTriggeredRef = useRef(false);
 
   // Reset preview anchor whenever prop changes
   useEffect(() => {
     if (!isPreviewMode) return;
     completedRef.current = false;
+    earlyUnlockTriggeredRef.current = false;
+    if (earlyFlashTimerRef.current) {
+      window.clearTimeout(earlyFlashTimerRef.current);
+      earlyFlashTimerRef.current = null;
+    }
+    setIsEarlyDebutFlashing(false);
+    setModinoStartedAtElapsedSec(null);
     setIsBlooming(false);
     setPreviewAnchor({
       startRemainingSec: previewStartRemainingSec,
@@ -312,32 +287,57 @@ export function PreMidnightShow({
     return () => window.clearInterval(timer);
   }, [isPreviewMode, onComplete, previewAnchor, targetTimeMs]);
 
-  // Cleanup Modino timers on unmount
+  // Cleanup early-debut flash timer on unmount
   useEffect(() => {
     return () => {
-      if (poseResetTimerRef.current) window.clearTimeout(poseResetTimerRef.current);
-      if (snapBackTimerRef.current) window.clearTimeout(snapBackTimerRef.current);
+      if (earlyFlashTimerRef.current) window.clearTimeout(earlyFlashTimerRef.current);
     };
   }, []);
 
-  const showState = useMemo(() => computePreMidnightState(remainingSec), [remainingSec]);
+  const micReady = micStatus === 'granted';
+  const allPermissionsReady = micReady && volumeConfirmed;
 
-  const spawnModinoParticles = useCallback(
-    (theme: 'blush' | 'gold' | 'warm' | 'tickle' | 'land') => {
-      const nextItems = createModinoActionParticles(theme, () => {
-        modinoParticleIdRef.current += 1;
-        return modinoParticleIdRef.current;
-      });
-      setModinoParticles((prev) => [...prev.slice(-10), ...nextItems]);
-      window.setTimeout(() => {
-        const ids = new Set(nextItems.map((item) => item.id));
-        setModinoParticles((prev) => prev.filter((item) => !ids.has(item.id)));
-      }, 1150);
-    },
-    [],
+  // Early Unlock Trigger: if micReady && volumeConfirmed before 11:57:00 (remainingSec > 180),
+  // fire soft success haptic + brief 750ms celebratory flash, then launch Phase 2 immediately.
+  useEffect(() => {
+    if (!allPermissionsReady) return;
+    if (earlyUnlockTriggeredRef.current) return;
+    if (remainingSecRef.current <= PRE_MIDNIGHT_WINDOW_SEC - PHASE_2_START_ELAPSED_SEC) return;
+
+    earlyUnlockTriggeredRef.current = true;
+    setIsEarlyDebutFlashing(true);
+    try {
+      haptics.success();
+    } catch {
+      // silent
+    }
+    playUiSfx('wake_chirp');
+
+    if (earlyFlashTimerRef.current) {
+      window.clearTimeout(earlyFlashTimerRef.current);
+    }
+    earlyFlashTimerRef.current = window.setTimeout(() => {
+      earlyFlashTimerRef.current = null;
+      setIsEarlyDebutFlashing(false);
+      const currentRem = Math.max(0, Math.min(PRE_MIDNIGHT_WINDOW_SEC, remainingSecRef.current));
+      const startElapsed = Math.max(
+        0,
+        Math.min(PHASE_2_START_ELAPSED_SEC, PRE_MIDNIGHT_WINDOW_SEC - currentRem),
+      );
+      setModinoStartedAtElapsedSec(startElapsed);
+    }, EARLY_MODINO_FLASH_DURATION_MS);
+  }, [allPermissionsReady]);
+
+  const showState = useMemo(
+    () =>
+      computePreMidnightState(remainingSec, {
+        allPermissionsReady: modinoStartedAtElapsedSec !== null,
+        modinoStartedAtElapsedSec,
+      }),
+    [remainingSec, modinoStartedAtElapsedSec],
   );
 
-  // Phase transition cues (subtle haptics + Modino entrance burst)
+  // Phase transition cues (subtle haptics + full Modino 3.0 entrance burst)
   useEffect(() => {
     if (lastPhaseRef.current === showState.phase) return;
     const prevPhase = lastPhaseRef.current;
@@ -345,16 +345,18 @@ export function PreMidnightShow({
 
     if (showState.phase === 'modino_debut') {
       farewellTriggeredRef.current = false;
-      setModinoEntranceKey((k) => k + 1);
-      setModinoMood('jump');
-      setModinoPose('twirl');
-      setModinoBlush('blush');
-      setDragOffset({ x: 0, y: 0 });
-      setDragTiltDeg(0);
-      setIsDraggingModino(false);
-      setIsSnappingBack(false);
-      setModinoBubble('Tada! I am Modino! Tap or drag me ✨');
-      spawnModinoParticles('gold');
+      setModinoInstanceKey((k) => k + 1);
+      modinoCueKeyRef.current += 1;
+      setModinoDebutCue({
+        key: modinoCueKeyRef.current,
+        mood: 'jump',
+        pose: 'twirl',
+        blush: 'blush',
+        text: 'Tada! I am Modino! Tap, feed, or drag me ✨',
+        particleTheme: 'gold',
+        durationMs: 1350,
+        playSfx: prevPhase !== null ? 'wake_chirp' : undefined,
+      });
 
       if (prevPhase !== null) {
         try {
@@ -362,34 +364,31 @@ export function PreMidnightShow({
         } catch {
           // silent
         }
-        playUiSfx('wake_chirp');
       }
-
-      if (poseResetTimerRef.current) window.clearTimeout(poseResetTimerRef.current);
-      poseResetTimerRef.current = window.setTimeout(() => {
-        setModinoPose('none');
-        setModinoMood('happy_smile');
-        setModinoBlush('normal');
-      }, 1350);
     }
-  }, [showState.phase, spawnModinoParticles]);
+  }, [showState.phase]);
 
   // Phase 2 Farewell trigger at 11:57:55 (final 5s before 11:58)
   useEffect(() => {
     if (showState.phase !== 'modino_debut' || showState.modinoSubStage !== 'farewell') return;
     if (farewellTriggeredRef.current) return;
     farewellTriggeredRef.current = true;
-    setModinoMood('greeting');
-    setModinoPose('cheer_wave');
-    setModinoBlush('blush');
-    setModinoBubble(MODINO_DEBUT_COPY.farewellBubble);
-    spawnModinoParticles('warm');
+    modinoCueKeyRef.current += 1;
+    setModinoDebutCue({
+      key: modinoCueKeyRef.current,
+      mood: 'greeting',
+      pose: 'cheer_wave',
+      blush: 'blush',
+      text: MODINO_DEBUT_COPY.farewellBubble,
+      particleTheme: 'warm',
+      holdPose: true,
+    });
     try {
       haptics.light();
     } catch {
       // silent
     }
-  }, [showState.phase, showState.modinoSubStage, spawnModinoParticles]);
+  }, [showState.phase, showState.modinoSubStage]);
 
   // Tactile haptic feedback on Phase 3 beat changes & Phase 4 countdown ticks
   useEffect(() => {
@@ -550,197 +549,22 @@ export function PreMidnightShow({
     }, 760);
   }, []);
 
-  // Phase 2 interactive Modino tap & drag handlers
-  const triggerModinoTapReaction = useCallback(
-    (isDouble: boolean) => {
-      if (showState.modinoSubStage === 'farewell') return;
-      const stepIdx = tapStepRef.current;
-      tapStepRef.current += 1;
-
-      const spec = getNextTapReactionSpec({
-        tapStepIndex: stepIdx,
-        isDoubleTap: isDouble,
-        lineVariantIndex: stepIdx,
-      });
-
-      const bubblePool = isDouble ? MODINO_DEBUT_COPY.doubleTapLines : MODINO_DEBUT_COPY.tapLines;
-      const chosenLine = bubblePool[stepIdx % bubblePool.length];
-
-      setModinoMood(spec.mood);
-      setModinoPose(spec.pose);
-      setModinoBlush(spec.blushLevel);
-      setModinoBubble(chosenLine);
-      setModinoTapRippleKey((k) => k + 1);
-      spawnModinoParticles(spec.particleTheme);
-      playUiSfx(spec.sfx);
-
-      try {
-        if (isDouble) haptics.tap();
-        else haptics.medium();
-      } catch {
-        // silent
-      }
-
-      if (poseResetTimerRef.current) window.clearTimeout(poseResetTimerRef.current);
-      poseResetTimerRef.current = window.setTimeout(() => {
-        poseResetTimerRef.current = null;
-        setModinoPose('none');
-        setModinoMood('happy_smile');
-        setModinoBlush('normal');
-        if (spec.action === 'tickle' && !farewellTriggeredRef.current) {
-          try {
-            haptics.modinoTickleComplete();
-          } catch {
-            // silent
-          }
-        }
-      }, spec.poseDurationMs);
-    },
-    [showState.modinoSubStage, spawnModinoParticles],
-  );
-
-  const handleModinoPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    const arenaEl = arenaRef.current;
-    const btnEl = modinoButtonRef.current;
-    if (!arenaEl || !btnEl) return;
-
-    const arenaRect = arenaEl.getBoundingClientRect();
-    const btnRect = btnEl.getBoundingClientRect();
-
-    if (snapBackTimerRef.current) {
-      window.clearTimeout(snapBackTimerRef.current);
-      snapBackTimerRef.current = null;
-    }
-    setIsSnappingBack(false);
-
-    dragSessionRef.current = {
-      pointerId: e.pointerId,
-      startX: e.clientX,
-      startY: e.clientY,
-      lastX: e.clientX,
-      lastTime: performance.now(),
-      moved: false,
-      dockRect: {
-        left: btnRect.left - arenaRect.left,
-        top: btnRect.top - arenaRect.top,
-        width: btnRect.width,
-        height: btnRect.height,
-      },
-      arenaW: arenaRect.width,
-      arenaH: arenaRect.height,
-    };
-
-    try {
-      e.currentTarget.setPointerCapture(e.pointerId);
-    } catch {
-      // silent
-    }
-  }, []);
-
-  const handleModinoPointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
-    const session = dragSessionRef.current;
-    if (!session || session.pointerId !== e.pointerId) return;
-
-    const dx = e.clientX - session.startX;
-    const dy = e.clientY - session.startY;
-
-    if (!session.moved && isDragThresholdExceeded(dx, dy)) {
-      session.moved = true;
-      if (poseResetTimerRef.current) {
-        window.clearTimeout(poseResetTimerRef.current);
-        poseResetTimerRef.current = null;
-      }
-      setIsDraggingModino(true);
-      setModinoPose('dragged');
-      setModinoMood('shy_blush');
-      setModinoBlush('blush');
-      const dragLine =
-        MODINO_DEBUT_COPY.dragLines[tapStepRef.current % MODINO_DEBUT_COPY.dragLines.length];
-      setModinoBubble(dragLine);
-      try {
-        haptics.modinoDragStart();
-      } catch {
-        // silent
-      }
-    }
-
-    if (!session.moved) return;
-
-    const now = performance.now();
-    const dt = Math.max(8, now - session.lastTime);
-    const vx = ((e.clientX - session.lastX) / dt) * 16;
-    session.lastX = e.clientX;
-    session.lastTime = now;
-
-    const clamped = clampModinoDragOffset({
-      dx,
-      dy,
-      dockRect: session.dockRect,
-      viewportW: session.arenaW,
-      viewportH: session.arenaH,
-      marginPx: 12,
-    });
-
-    setDragOffset(clamped);
-    setDragTiltDeg(computeDragTiltDeg(vx, 22));
-  }, []);
-
-  const finishModinoPointer = useCallback(
-    (e: React.PointerEvent<HTMLDivElement>) => {
-      const session = dragSessionRef.current;
-      if (!session || session.pointerId !== e.pointerId) return;
-      dragSessionRef.current = null;
-
-      try {
-        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-          e.currentTarget.releasePointerCapture(e.pointerId);
-        }
-      } catch {
-        // silent
-      }
-
-      if (session.moved) {
-        setIsDraggingModino(false);
-        setIsSnappingBack(true);
-        setDragOffset({ x: 0, y: 0 });
-        setDragTiltDeg(0);
-        setModinoPose('snap_land');
-        setModinoMood('happy_smile');
-        const snapLine =
-          MODINO_DEBUT_COPY.snapBackLines[
-            tapStepRef.current % MODINO_DEBUT_COPY.snapBackLines.length
-          ];
-        tapStepRef.current += 1;
-        setModinoBubble(snapLine);
-        spawnModinoParticles('land');
-        playUiSfx('jump');
-        try {
-          haptics.modinoSnapBack();
-        } catch {
-          // silent
-        }
-
-        snapBackTimerRef.current = window.setTimeout(() => {
-          setIsSnappingBack(false);
-          setModinoPose('none');
-          setModinoBlush('normal');
-        }, MODINO_SNAPBACK_DURATION_MS + 140);
-        return;
-      }
-
-      // Tap / Double-tap
-      const now = Date.now();
-      const doubleTap = isRapidDoubleTap(lastTapMsRef.current, now);
-      lastTapMsRef.current = doubleTap ? null : now;
-      triggerModinoTapReaction(doubleTap);
-    },
-    [spawnModinoParticles, triggerModinoTapReaction],
-  );
 
   // Owner preview jump helper
   const handlePreviewJump = useCallback((targetStartSec: PreMidnightStartSec) => {
     completedRef.current = false;
+    earlyUnlockTriggeredRef.current = false;
+    if (earlyFlashTimerRef.current) {
+      window.clearTimeout(earlyFlashTimerRef.current);
+      earlyFlashTimerRef.current = null;
+    }
+    setIsEarlyDebutFlashing(false);
+    setModinoStartedAtElapsedSec(null);
+    if (targetStartSec === PRE_MIDNIGHT_WINDOW_SEC) {
+      setMicStatus('idle');
+      setVolumeTested(false);
+      setVolumeConfirmed(false);
+    }
     setIsBlooming(false);
     lastBeatIndexRef.current = -1;
     lastFinaleDigitRef.current = -1;
@@ -760,6 +584,8 @@ export function PreMidnightShow({
 
   const isPhase4 = showState.phase === 'finale30' || showState.phase === 'unlocked';
   const isPhase2 = showState.phase === 'modino_debut';
+  const isEarlyModinoDebut =
+    modinoStartedAtElapsedSec !== null && modinoStartedAtElapsedSec < PHASE_2_START_ELAPSED_SEC;
   const finaleDigit = showState.displayCountdownDigit;
   const finaleSubtitle = getFinaleSubtitle(finaleDigit);
   const pillClock = formatPreMidnightPillClock(remainingSec);
@@ -1089,7 +915,7 @@ export function PreMidnightShow({
             {/* Header */}
             <header className="relative z-10">
               <p className="pre-midnight-eyebrow font-bold uppercase tracking-[0.22em] text-[#B87D28]">
-                {MODINO_DEBUT_COPY.eyebrow}
+                {isEarlyModinoDebut ? EARLY_MODINO_EYEBROW : MODINO_DEBUT_COPY.eyebrow}
               </p>
               <h1 className="pre-midnight-modino-title font-display mt-1 font-semibold tracking-tight text-[#3A1233]">
                 Say Hello to <span className="whitespace-nowrap">Modino 🐰✨</span>
@@ -1099,95 +925,37 @@ export function PreMidnightShow({
               </p>
             </header>
 
-            {/* Live Interactive Modino Spotlight Arena */}
+            {/* Live Interactive Full Modino 3.0 Spotlight Arena */}
             <div
               ref={arenaRef}
               data-testid="pre-midnight-modino-arena"
-              className="pre-midnight-modino-arena relative z-10 flex w-full flex-1 flex-col items-center justify-center overflow-visible"
+              className="pre-midnight-modino-arena relative z-10 flex w-full flex-1 flex-col items-center justify-center overflow-visible pt-10 pb-2"
             >
               {/* Soft spotlight halo under Modino */}
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute h-36 w-52 rounded-full opacity-75 blur-2xl"
+                className="pointer-events-none absolute h-36 w-56 rounded-full opacity-75 blur-2xl"
                 style={{
                   background:
                     'radial-gradient(circle, rgba(245, 216, 139, 0.52) 0%, rgba(245, 158, 189, 0.22) 60%, transparent 78%)',
                 }}
               />
 
-              {/* Speech bubble above Modino */}
-              <div
-                data-testid="pre-midnight-modino-bubble"
-                className="animate-premidnight-beat relative z-20 mb-2 max-w-[min(82vw,340px)] rounded-2xl border border-[#E6B85C]/65 bg-white/95 px-4 py-2 text-[13px] font-semibold text-[#4A173B] shadow-[0_10px_24px_-12px_rgba(122,45,79,0.25)] sm:text-[14.5px]"
-              >
-                {modinoBubble}
-              </div>
-
-              {/* Draggable & Tappable Modino Wrapper (touch-action: none strictly here) */}
-              <div
-                key={modinoEntranceKey}
-                ref={modinoButtonRef}
-                data-testid="pre-midnight-modino-actor"
-                role="button"
-                tabIndex={0}
-                aria-label="Interact with Modino by tapping, double tapping, or dragging"
-                onPointerDown={handleModinoPointerDown}
-                onPointerMove={handleModinoPointerMove}
-                onPointerUp={finishModinoPointer}
-                onPointerCancel={finishModinoPointer}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    triggerModinoTapReaction(false);
-                  }
-                }}
-                className={`pre-midnight-modino-actor relative z-20 cursor-grab select-none active:cursor-grabbing ${
-                  !isDraggingModino && !isSnappingBack ? 'animate-modino-debut-enter' : ''
-                }`}
-                style={{
-                  touchAction: 'none',
-                  transform: `translate3d(${dragOffset.x}px, ${dragOffset.y}px, 0) rotate(${dragTiltDeg}deg)`,
-                  transition: isDraggingModino
-                    ? 'none'
-                    : isSnappingBack
-                      ? `transform ${MODINO_SNAPBACK_DURATION_MS}ms cubic-bezier(0.34, 1.56, 0.64, 1)`
-                      : 'transform 260ms ease-out',
-                }}
-              >
-                {/* Floating reaction hearts & sparkles */}
-                {modinoParticles.map((p) => (
-                  <span
-                    key={p.id}
-                    aria-hidden="true"
-                    className="animate-preflight-sparkle-burst pointer-events-none absolute left-1/2 top-1/3"
-                    style={{
-                      color: p.color,
-                      fontSize: `${p.size + 2}px`,
-                      ['--sb-dx' as string]: `${p.dx}px`,
-                      ['--sb-dy' as string]: `${p.dy}px`,
-                      ['--sb-rot' as string]: `${p.rot}deg`,
-                      animationDelay: `${p.delayMs}ms`,
-                    }}
-                  >
-                    {p.kind === 'heart' ? '♥' : '✦'}
-                  </span>
-                ))}
-
-                <ModinoAvatarSvg
-                  mood={modinoMood}
-                  tapRippleKey={modinoTapRippleKey}
-                  blushLevel={modinoBlush}
-                  poseOverride={modinoPose}
-                />
-              </div>
+              {/* Full Main-Page ModinoPet 3.0 (all gestures, snacks, closet, catch stars, selfie, XP) */}
+              <ModinoPet
+                key={modinoInstanceKey}
+                variant="pre_midnight"
+                isSiteRevealed={true}
+                isCurtainComplete={true}
+                isBlockedByOverlay={false}
+                arenaRef={arenaRef}
+                externalCue={modinoDebutCue}
+              />
 
               {/* Soft stage shadow beneath Modino */}
               <div
                 aria-hidden="true"
-                className="mt-1 h-3 w-24 rounded-full bg-[#B64C7D]/15 blur-[3px] transition-transform duration-200"
-                style={{
-                  transform: isDraggingModino ? 'scale(0.68)' : 'scale(1)',
-                }}
+                className="mt-1.5 h-3 w-24 rounded-full bg-[#B64C7D]/15 blur-[3px]"
               />
             </div>
 
@@ -1466,6 +1234,26 @@ export function PreMidnightShow({
               <X className="h-3 w-3" aria-hidden="true" />
             </button>
           )}
+        </div>
+      )}
+
+      {/* Brief 750ms celebratory flash when permissions finish early before 11:57:00 */}
+      {isEarlyDebutFlashing && (
+        <div
+          data-testid="pre-midnight-early-debut-flash"
+          role="status"
+          aria-live="polite"
+          className="animate-premidnight-beat pointer-events-none fixed inset-0 z-50 flex items-center justify-center px-5"
+          style={{
+            background:
+              'radial-gradient(circle at 50% 50%, rgba(255, 253, 248, 0.96) 0%, rgba(253, 242, 208, 0.92) 48%, rgba(252, 228, 238, 0.94) 100%)',
+          }}
+        >
+          <div className="rounded-[24px] border border-[#E6B85C]/80 bg-[#FFFDF9]/95 px-6 py-4 text-center shadow-[0_24px_60px_-20px_rgba(122,45,79,0.32)]">
+            <p className="font-display text-[22px] font-semibold tracking-tight text-[#3A1233] sm:text-[28px]">
+              {EARLY_MODINO_FLASH_COPY}
+            </p>
+          </div>
         </div>
       )}
 

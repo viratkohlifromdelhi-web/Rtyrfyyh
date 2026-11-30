@@ -1,17 +1,183 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { computeDragTiltDeg } from '../../utils/modinoPhysics';
-import {
-  MODINO_FLING_MAX_BOUNCES,
-  MODINO_FLING_MAX_MS,
-  MODINO_FLING_SPEED_THRESHOLD,
-  MODINO_FLING_STOP_SPEED,
-  computePointerVelocity,
-  stepFlingFrame,
-  type FlingBounds,
-  type PointerVelocitySample,
-} from './modinoTypes';
+import type { FlingBounds, FlingFrameState, FlingStepResult, PointerVelocitySample } from './modinoTypes';
 
 export type WallSquashMode = 'none' | 'horizontal' | 'vertical';
+
+// Realistic plushie throw/fling constants
+export const MODINO_VELOCITY_WINDOW_MS = 100;
+export const MODINO_STALE_PAUSE_MS = 90;
+export const MODINO_FLING_TRIGGER_SPEED = 0.45; // px/ms
+export const MODINO_MAX_FLING_SPEED = 1.35; // px/ms (1350 px/s)
+export const MODINO_FLING_AIR_DRAG_PER_16MS = 0.92;
+export const MODINO_FLING_GRAVITY_PX_MS2 = 0.0012;
+export const MODINO_FLING_WALL_RESTITUTION = 0.55;
+export const MODINO_FLING_MIN_STOP_SPEED = 0.08; // px/ms
+export const MODINO_FLING_BOUNCE_LIMIT = 2;
+export const MODINO_FLING_DURATION_LIMIT_MS = 1100;
+export const MODINO_WALL_SQUASH_MS = 140;
+
+// Smooth exponential lerp constants for drag/fling tilt
+export const MODINO_TILT_LERP_ALPHA = 0.22;
+export const MODINO_TILT_MAX_DEG = 18;
+
+export function clampTiltDeg(deg: number, maxDeg: number = MODINO_TILT_MAX_DEG): number {
+  if (!Number.isFinite(deg)) return 0;
+  return Math.max(-maxDeg, Math.min(maxDeg, deg));
+}
+
+/**
+ * Smooths drag/fling tilt using an exponential lerp so noisy touch velocity spikes never jitter.
+ */
+export function lerpDragTiltDeg(
+  currentTiltDeg: number,
+  targetTiltDeg: number,
+  alpha: number = MODINO_TILT_LERP_ALPHA,
+  maxDeg: number = MODINO_TILT_MAX_DEG,
+): number {
+  const safeCurrent = Number.isFinite(currentTiltDeg) ? currentTiltDeg : 0;
+  const clampedTarget = clampTiltDeg(targetTiltDeg, maxDeg);
+  const next = safeCurrent + (clampedTarget - safeCurrent) * alpha;
+  return Math.round(clampTiltDeg(next, maxDeg) * 100) / 100;
+}
+
+/**
+ * Computes realistic 1.0x px/ms release velocity strictly from pointer samples inside the
+ * trailing 60-100ms window before release.
+ * - If the pointer paused > 90ms before lifting, returns 0 (never triggers a random fling).
+ * - Clamps launch speed smoothly to MAX_FLING_SPEED (1.35 px/ms).
+ */
+export function computeWeightedReleaseVelocity(
+  samples: readonly PointerVelocitySample[],
+  releaseTimeMs?: number,
+): { vx: number; vy: number; speed: number } {
+  if (samples.length < 2) {
+    return { vx: 0, vy: 0, speed: 0 };
+  }
+
+  const last = samples[samples.length - 1];
+  const nowMs = releaseTimeMs ?? last.t;
+
+  // Stale-pause guard: holding finger still > 90ms before release always snaps back gently
+  const pauseSinceLastMs = Math.max(0, nowMs - last.t);
+  if (pauseSinceLastMs > MODINO_STALE_PAUSE_MS) {
+    return { vx: 0, vy: 0, speed: 0 };
+  }
+
+  const windowStart = nowMs - MODINO_VELOCITY_WINDOW_MS;
+  let recent = samples.filter((s) => s.t >= windowStart && s.t <= nowMs);
+
+  // Include one anchor point just before the window if only 1 sample landed inside the 100ms window
+  if (recent.length < 2) {
+    const prev = samples[samples.length - 2];
+    if (nowMs - prev.t > MODINO_VELOCITY_WINDOW_MS + 40) {
+      return { vx: 0, vy: 0, speed: 0 };
+    }
+    recent = [prev, last];
+  }
+
+  const earliestT = recent[0].t;
+  let weightedDx = 0;
+  let weightedDy = 0;
+  let weightedDt = 0;
+
+  for (let i = 1; i < recent.length; i += 1) {
+    const a = recent[i - 1];
+    const b = recent[i];
+    const segDt = b.t - a.t;
+    if (segDt <= 0) continue;
+    const segMidT = (a.t + b.t) * 0.5;
+    // Newer segments inside the 60-100ms window carry more weight (exact 1.0x for constant speed)
+    const recencyWeight = 0.35 + 0.65 * Math.max(0, Math.min(1, (segMidT - earliestT) / Math.max(1, nowMs - earliestT)));
+    weightedDx += (b.x - a.x) * recencyWeight;
+    weightedDy += (b.y - a.y) * recencyWeight;
+    weightedDt += segDt * recencyWeight;
+  }
+
+  // Account for any brief pre-lift stillness (24-90ms) so stopping right before release dampens speed
+  if (pauseSinceLastMs > 24) {
+    weightedDt += pauseSinceLastMs;
+  }
+
+  if (weightedDt < 8) {
+    return { vx: 0, vy: 0, speed: 0 };
+  }
+
+  // Enforce a minimum 16ms effective denominator so 1-2ms touch driver double-events never spike velocity
+  const safeDt = Math.max(16, weightedDt);
+  let vx = weightedDx / safeDt;
+  let vy = weightedDy / safeDt;
+  let speed = Math.hypot(vx, vy);
+
+  if (!Number.isFinite(speed) || speed <= 0) {
+    return { vx: 0, vy: 0, speed: 0 };
+  }
+
+  if (speed > MODINO_MAX_FLING_SPEED) {
+    const scale = MODINO_MAX_FLING_SPEED / speed;
+    vx *= scale;
+    vy *= scale;
+    speed = MODINO_MAX_FLING_SPEED;
+  }
+
+  return { vx, vy, speed };
+}
+
+/**
+ * Advances one 120Hz-safe plushie fling frame with realistic viscous air drag (0.92 per 16ms),
+ * subtle upward-toss gravity arc (0.0012 px/ms^2), and soft plushie wall bounce restitution (0.55).
+ */
+export function stepPlushieFlingFrame(
+  state: FlingFrameState,
+  bounds: FlingBounds,
+  dtMs: number,
+): FlingStepResult {
+  const dt = Math.max(1, Math.min(32, dtMs));
+  const airDrag = Math.pow(MODINO_FLING_AIR_DRAG_PER_16MS, dt / 16);
+
+  let vx = state.vx * airDrag;
+  const flightSpeed = Math.hypot(state.vx, state.vy);
+  const gravityScale = Math.min(1, flightSpeed / 0.55);
+  let vy = state.vy * airDrag + MODINO_FLING_GRAVITY_PX_MS2 * dt * gravityScale;
+
+  let x = state.x + vx * dt;
+  let y = state.y + vy * dt;
+  let bounceCount = state.bounceCount;
+  let hitX = false;
+  let hitY = false;
+
+  if (x < bounds.minX) {
+    x = bounds.minX;
+    vx = Math.abs(vx) * MODINO_FLING_WALL_RESTITUTION;
+    hitX = true;
+  } else if (x > bounds.maxX) {
+    x = bounds.maxX;
+    vx = -Math.abs(vx) * MODINO_FLING_WALL_RESTITUTION;
+    hitX = true;
+  }
+
+  if (y < bounds.minY) {
+    y = bounds.minY;
+    vy = Math.abs(vy) * MODINO_FLING_WALL_RESTITUTION;
+    hitY = true;
+  } else if (y > bounds.maxY) {
+    y = bounds.maxY;
+    vy = -Math.abs(vy) * MODINO_FLING_WALL_RESTITUTION;
+    hitY = true;
+  }
+
+  if (hitX || hitY) {
+    bounceCount += 1;
+  }
+
+  const hitAxis: FlingStepResult['hitAxis'] =
+    hitX && hitY ? 'both' : hitX ? 'horizontal' : hitY ? 'vertical' : 'none';
+
+  return {
+    next: { x, y, vx, vy, bounceCount },
+    hitAxis,
+    speed: Math.hypot(vx, vy),
+  };
+}
 
 export interface ReleaseDragParams {
   currentOffset: { x: number; y: number };
@@ -35,6 +201,8 @@ export function useModinoPhysics() {
   const [isDizzySpinning, setIsDizzySpinning] = useState(false);
 
   const samplesRef = useRef<PointerVelocitySample[]>([]);
+  const offsetRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const tiltRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const timersRef = useRef<number[]>([]);
 
@@ -61,6 +229,8 @@ export function useModinoPhysics() {
     }
     clearScheduledTimers();
     samplesRef.current = [];
+    offsetRef.current = { x: 0, y: 0 };
+    tiltRef.current = 0;
     setIsFlinging(false);
     setIsSnappingBack(false);
     setWallSquash('none');
@@ -83,8 +253,10 @@ export function useModinoPhysics() {
   }, []);
 
   const recordPointerSample = useCallback((x: number, y: number, t: number = performance.now()) => {
-    const next = [...samplesRef.current, { x, y, t }];
-    samplesRef.current = next.length > 3 ? next.slice(next.length - 3) : next;
+    const cutoff = t - 220;
+    const pruned = samplesRef.current.filter((s) => s.t >= cutoff);
+    pruned.push({ x, y, t });
+    samplesRef.current = pruned.length > 14 ? pruned.slice(pruned.length - 14) : pruned;
   }, []);
 
   const updateDragOffset = useCallback((x: number, y: number, deltaX: number) => {
@@ -92,12 +264,17 @@ export function useModinoPhysics() {
       window.cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
+    offsetRef.current = { x, y };
+    const targetTilt = clampTiltDeg(deltaX * 0.72, MODINO_TILT_MAX_DEG);
+    const smoothedTilt = lerpDragTiltDeg(tiltRef.current, targetTilt);
+    tiltRef.current = smoothedTilt;
+
     setIsFlinging(false);
     setIsSnappingBack(false);
     setIsDizzySpinning(false);
     setWallSquash('none');
     setOffset({ x, y });
-    setTiltDeg(computeDragTiltDeg(deltaX));
+    setTiltDeg(smoothedTilt);
   }, []);
 
   const releaseFromDrag = useCallback(
@@ -121,12 +298,15 @@ export function useModinoPhysics() {
         rafRef.current = null;
       }
 
-      const { vx, vy, speed } = computePointerVelocity(samplesRef.current);
+      const releaseNow = performance.now();
+      const { vx, vy, speed } = computeWeightedReleaseVelocity(samplesRef.current, releaseNow);
       samplesRef.current = [];
 
-      const shouldFling = !reducedMotion && speed >= MODINO_FLING_SPEED_THRESHOLD;
+      const shouldFling = !reducedMotion && speed >= MODINO_FLING_TRIGGER_SPEED;
 
       if (!shouldFling) {
+        offsetRef.current = { x: 0, y: 0 };
+        tiltRef.current = 0;
         setIsFlinging(false);
         setWallSquash('none');
         setIsDizzySpinning(false);
@@ -142,60 +322,83 @@ export function useModinoPhysics() {
         return;
       }
 
-      // Fast flick: launch 120Hz rAF wall-bounce fling
+      // Realistic plushie fling inside safe viewport/arena bounds
       const margin = 10;
       const bounds: FlingBounds = {
         minX: margin - dockRect.left,
-        maxX: viewportW - margin - dockRect.width - dockRect.left,
+        maxX: Math.max(margin - dockRect.left, viewportW - margin - dockRect.width - dockRect.left),
         minY: margin - dockRect.top,
-        maxY: viewportH - margin - dockRect.height - dockRect.top,
+        maxY: Math.max(margin - dockRect.top, viewportH - margin - dockRect.height - dockRect.top),
       };
 
+      const startPos = offsetRef.current ?? currentOffset;
       setIsSnappingBack(false);
       setIsFlinging(true);
       onFlingStart();
 
-      let state = {
-        x: currentOffset.x,
-        y: currentOffset.y,
-        vx: Math.max(-2.6, Math.min(2.6, vx)),
-        vy: Math.max(-2.6, Math.min(2.6, vy)),
+      let state: FlingFrameState = {
+        x: startPos.x,
+        y: startPos.y,
+        vx,
+        vy,
         bounceCount: 0,
       };
-      const startTime = performance.now();
+      const startTime = releaseNow;
       let lastTime = startTime;
 
-      const finishFling = () => {
+      const finishFling = (bounced: boolean) => {
         if (rafRef.current !== null) {
           window.cancelAnimationFrame(rafRef.current);
           rafRef.current = null;
         }
         setIsFlinging(false);
         setWallSquash('none');
+        tiltRef.current = 0;
         setTiltDeg(0);
-        setIsDizzySpinning(true);
-        onDizzyStart();
 
-        scheduleTimer(() => {
-          setIsDizzySpinning(false);
-          setIsSnappingBack(true);
-          setOffset({ x: 0, y: 0 });
+        if (bounced) {
+          // Play smooth brief dizzy reaction ONLY if Modino actually bounced off a wall
+          setIsDizzySpinning(true);
+          onDizzyStart();
+
           scheduleTimer(() => {
-            setIsSnappingBack(false);
-            onLanded();
-          }, 520);
-        }, 600);
+            setIsDizzySpinning(false);
+            offsetRef.current = { x: 0, y: 0 };
+            setIsSnappingBack(true);
+            setOffset({ x: 0, y: 0 });
+            scheduleTimer(() => {
+              setIsSnappingBack(false);
+              onLanded();
+            }, 520);
+          }, 620);
+          return;
+        }
+
+        // Gentle mid-air stop without wall bounce -> glide straight back home to dock
+        offsetRef.current = { x: 0, y: 0 };
+        setIsSnappingBack(true);
+        setOffset({ x: 0, y: 0 });
+        scheduleTimer(() => {
+          setIsSnappingBack(false);
+          onLanded();
+        }, 520);
       };
 
       const tick = (now: number) => {
         const dt = Math.min(32, Math.max(1, now - lastTime));
         lastTime = now;
 
-        const step = stepFlingFrame(state, bounds, dt);
+        const step = stepPlushieFlingFrame(state, bounds, dt);
         state = step.next;
+        offsetRef.current = { x: state.x, y: state.y };
+
+        // Smooth tilt lerp during flight so velocity reversals never snap
+        const targetFlightTilt = clampTiltDeg(state.vx * 14, MODINO_TILT_MAX_DEG);
+        const nextTilt = lerpDragTiltDeg(tiltRef.current, targetFlightTilt);
+        tiltRef.current = nextTilt;
 
         setOffset({ x: state.x, y: state.y });
-        setTiltDeg(Math.max(-24, Math.min(24, state.vx * 18)));
+        setTiltDeg(nextTilt);
 
         if (step.hitAxis !== 'none') {
           onWallBounce();
@@ -204,16 +407,16 @@ export function useModinoPhysics() {
           setWallSquash(axisMode);
           scheduleTimer(() => {
             setWallSquash('none');
-          }, 140);
+          }, MODINO_WALL_SQUASH_MS);
         }
 
         const elapsed = now - startTime;
         if (
-          state.bounceCount >= MODINO_FLING_MAX_BOUNCES ||
-          step.speed < MODINO_FLING_STOP_SPEED ||
-          elapsed >= MODINO_FLING_MAX_MS
+          state.bounceCount >= MODINO_FLING_BOUNCE_LIMIT ||
+          step.speed < MODINO_FLING_MIN_STOP_SPEED ||
+          elapsed >= MODINO_FLING_DURATION_LIMIT_MS
         ) {
-          finishFling();
+          finishFling(state.bounceCount > 0);
           return;
         }
 

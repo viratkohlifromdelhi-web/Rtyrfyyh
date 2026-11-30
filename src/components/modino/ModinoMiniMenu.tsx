@@ -17,12 +17,17 @@ interface ModinoMiniMenuProps {
   isCatchStarsActive: boolean;
   isMicBounceOn: boolean;
   avatarRef: React.RefObject<HTMLElement | null>;
-  onFeedSnack: (snackId: ModinoSnackId) => void;
+  onFeedSnack: (
+    snackId: ModinoSnackId,
+    meta?: { emoji: string; originX?: number; originY?: number },
+  ) => void;
   onCycleCloset: () => void;
   onStartCatchStars: () => void;
   onTriggerSelfie: () => void;
   onBalloonRide: () => void;
   onToggleMicBounce: () => void;
+  hideBalloonRide?: boolean;
+  panelAlign?: 'left' | 'center';
 }
 
 interface DraggingSnackState {
@@ -51,32 +56,56 @@ export const ModinoMiniMenu: React.FC<ModinoMiniMenuProps> = ({
   onTriggerSelfie,
   onBalloonRide,
   onToggleMicBounce,
+  hideBalloonRide = false,
+  panelAlign = 'left',
 }) => {
   const [showSnackTray, setShowSnackTray] = useState(false);
   const [draggingSnack, setDraggingSnack] = useState<DraggingSnackState | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const justDraggedFeedRef = useRef(false);
+  const dragCloseTimerRef = useRef<number | null>(null);
 
   // Reset snack sub-tray whenever menu closes
   useEffect(() => {
     if (!isOpen) {
       setShowSnackTray(false);
       setDraggingSnack(null);
+      justDraggedFeedRef.current = false;
+      if (dragCloseTimerRef.current !== null) {
+        window.clearTimeout(dragCloseTimerRef.current);
+        dragCloseTimerRef.current = null;
+      }
     }
   }, [isOpen]);
 
-  // Auto-collapse on outside tap
+  useEffect(() => {
+    return () => {
+      if (dragCloseTimerRef.current !== null) {
+        window.clearTimeout(dragCloseTimerRef.current);
+        dragCloseTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Auto-collapse on outside tap (ignoring taps inside the menu panel OR on Modino's avatar)
   useEffect(() => {
     if (!isOpen) return;
     const handleOutsidePointerDown = (e: PointerEvent) => {
-      if (!rootRef.current) return;
-      if (rootRef.current.contains(e.target as Node)) return;
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (rootRef.current?.contains(target)) return;
+      if (avatarRef.current?.contains(target)) return;
       onClose();
     };
     window.addEventListener('pointerdown', handleOutsidePointerDown, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', handleOutsidePointerDown);
     };
-  }, [isOpen, onClose]);
+  }, [avatarRef, isOpen, onClose]);
+
+  const stopBubbleOnly = (e: React.SyntheticEvent) => {
+    e.stopPropagation();
+  };
 
   const handleSnackPointerDown = (
     e: React.PointerEvent<HTMLButtonElement>,
@@ -84,6 +113,7 @@ export const ModinoMiniMenu: React.FC<ModinoMiniMenuProps> = ({
     emoji: string,
   ) => {
     e.stopPropagation();
+    justDraggedFeedRef.current = false;
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -116,52 +146,102 @@ export const ModinoMiniMenu: React.FC<ModinoMiniMenuProps> = ({
     );
   };
 
-  const handleSnackPointerUp = (e: React.PointerEvent<HTMLButtonElement>, snackId: ModinoSnackId) => {
+  const handleSnackPointerUp = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    snackId: ModinoSnackId,
+  ) => {
     e.stopPropagation();
     const active = draggingSnack;
     setDraggingSnack(null);
 
+    try {
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // Ignore synthetic pointer capture error
+    }
+
+    // Normal taps are handled inside onClick so the panel NEVER unmounts before the
+    // browser synthesizes the follow-up click event (preventing click-through to Stage 4).
     if (!active || !active.moved) {
-      // Tap feed
-      onFeedSnack(snackId);
-      setShowSnackTray(false);
-      onClose();
       return;
     }
 
-    // Drag drop check: generous 36px halo around Modino avatar
+    // Drag drop check: generous 44px halo around Modino avatar
     const el = avatarRef.current;
     if (el) {
       const rect = el.getBoundingClientRect();
-      const pad = 36;
+      const pad = 44;
       const droppedOnModino =
         e.clientX >= rect.left - pad &&
         e.clientX <= rect.right + pad &&
         e.clientY >= rect.top - pad &&
         e.clientY <= rect.bottom + pad;
       if (droppedOnModino) {
-        onFeedSnack(snackId);
-        setShowSnackTray(false);
-        onClose();
+        justDraggedFeedRef.current = true;
+        onFeedSnack(snackId, {
+          emoji: active.emoji,
+          originX: e.clientX,
+          originY: e.clientY,
+        });
+        if (dragCloseTimerRef.current !== null) {
+          window.clearTimeout(dragCloseTimerRef.current);
+        }
+        dragCloseTimerRef.current = window.setTimeout(() => {
+          dragCloseTimerRef.current = null;
+          justDraggedFeedRef.current = false;
+          setShowSnackTray(false);
+          onClose();
+        }, 60);
       }
     }
+  };
+
+  const handleSnackClick = (
+    e: React.MouseEvent<HTMLButtonElement>,
+    snackId: ModinoSnackId,
+    emoji: string,
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (justDraggedFeedRef.current) {
+      return;
+    }
+    const rect = e.currentTarget.getBoundingClientRect();
+    onFeedSnack(snackId, {
+      emoji,
+      originX: rect.left + rect.width / 2,
+      originY: rect.top + rect.height / 2,
+    });
+    setShowSnackTray(false);
+    onClose();
   };
 
   const closetMeta = MODINO_CLOSET_META[manualCloset];
 
   return (
-    <div ref={rootRef} className="relative flex items-center">
+    <div
+      ref={rootRef}
+      onPointerDown={stopBubbleOnly}
+      onTouchStart={stopBubbleOnly}
+      onClick={stopBubbleOnly}
+      className="pointer-events-auto relative flex items-center touch-manipulation"
+    >
       {/* Compact ✨ Mini-Menu Toggle Button */}
       <button
         type="button"
         data-testid="modino-mini-menu-btn"
         aria-expanded={isOpen}
         aria-label={isOpen ? MODINO_MINI_MENU_LABELS.toggleCloseAria : MODINO_MINI_MENU_LABELS.toggleAria}
+        onPointerDown={stopBubbleOnly}
+        onTouchStart={stopBubbleOnly}
         onClick={(e) => {
+          e.preventDefault();
           e.stopPropagation();
           onToggleOpen();
         }}
-        className={`flex h-6 min-w-6 cursor-pointer items-center justify-center rounded-full border px-1.5 text-[11px] font-bold shadow-[0_3px_10px_rgba(92,52,72,0.16)] backdrop-blur-md transition-all duration-150 hover:scale-105 active:scale-95 ${
+        className={`flex h-6 min-w-6 cursor-pointer touch-manipulation items-center justify-center rounded-full border px-1.5 text-[11px] font-bold shadow-[0_3px_10px_rgba(92,52,72,0.16)] backdrop-blur-md transition-all duration-150 hover:scale-105 active:scale-95 ${
           isOpen
             ? 'border-rose-300 bg-rose-500 text-white'
             : 'border-rose-200/90 bg-white/94 text-rose-500 hover:bg-rose-50'
@@ -176,8 +256,17 @@ export const ModinoMiniMenu: React.FC<ModinoMiniMenuProps> = ({
           data-testid="modino-mini-menu-panel"
           role="region"
           aria-label="Modino toys and friendship panel"
-          onClick={(e) => e.stopPropagation()}
-          className="animate-modino-bubble absolute bottom-[calc(100%+10px)] left-0 z-50 w-[236px] max-w-[calc(100vw-24px)] rounded-2xl border border-rose-200/90 bg-gradient-to-br from-[#FFFDFB]/97 via-[#FFF6FA]/97 to-[#FFF2F6]/97 p-2.5 shadow-[0_14px_34px_rgba(92,52,72,0.22)] backdrop-blur-xl"
+          onPointerDown={stopBubbleOnly}
+          onTouchStart={stopBubbleOnly}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          className={`animate-modino-bubble pointer-events-auto absolute z-[80] w-[236px] max-w-[calc(100vw-24px)] touch-manipulation rounded-2xl border border-rose-200/90 bg-gradient-to-br from-[#FFFDFB]/97 via-[#FFF6FA]/97 to-[#FFF2F6]/97 p-2.5 shadow-[0_14px_34px_rgba(92,52,72,0.22)] backdrop-blur-xl ${
+            panelAlign === 'center'
+              ? 'bottom-[calc(100%+10px)] left-1/2 -translate-x-1/2 md:bottom-[-8px] md:left-[calc(100%+20px)] md:translate-x-0'
+              : 'bottom-[calc(100%+10px)] left-0'
+          }`}
         >
           {/* Slim Pastel Friendship XP Meter (#20) */}
           <div data-testid="modino-xp-bar-wrap" className="mb-2">
@@ -200,13 +289,27 @@ export const ModinoMiniMenu: React.FC<ModinoMiniMenuProps> = ({
             </div>
           </div>
 
-          {/* 6 Compact Tool Buttons (NO Fortune Teller / Crystal Ball) */}
-          <div className="grid grid-cols-3 gap-1.5">
+          {/* Compact Tool Buttons (NO Fortune Teller / Crystal Ball) */}
+          <div
+            className={
+              hideBalloonRide
+                ? 'flex flex-wrap justify-center gap-1.5'
+                : 'grid grid-cols-3 gap-1.5'
+            }
+          >
             <button
               type="button"
               data-testid="modino-menu-feed-btn"
-              onClick={() => setShowSnackTray((prev) => !prev)}
-              className={`flex min-h-[38px] cursor-pointer flex-col items-center justify-center rounded-xl border px-1 py-1 text-[10px] font-bold transition-transform duration-150 active:scale-95 ${
+              onPointerDown={stopBubbleOnly}
+              onTouchStart={stopBubbleOnly}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setShowSnackTray((prev) => !prev);
+              }}
+              className={`flex min-h-[38px] cursor-pointer touch-manipulation flex-col items-center justify-center rounded-xl border px-1 py-1 text-[10px] font-bold transition-transform duration-150 active:scale-95 ${
+                hideBalloonRide ? 'w-[calc(33.333%-5px)]' : ''
+              } ${
                 showSnackTray
                   ? 'border-rose-300 bg-rose-100/90 text-rose-700'
                   : 'border-rose-100 bg-white/90 text-[#5C3448] hover:bg-rose-50/80'
@@ -221,8 +324,16 @@ export const ModinoMiniMenu: React.FC<ModinoMiniMenuProps> = ({
             <button
               type="button"
               data-testid="modino-menu-closet-btn"
-              onClick={onCycleCloset}
-              className="flex min-h-[38px] cursor-pointer flex-col items-center justify-center rounded-xl border border-rose-100 bg-white/90 px-1 py-1 text-[10px] font-bold text-[#5C3448] transition-transform duration-150 hover:bg-rose-50/80 active:scale-95"
+              onPointerDown={stopBubbleOnly}
+              onTouchStart={stopBubbleOnly}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onCycleCloset();
+              }}
+              className={`flex min-h-[38px] cursor-pointer touch-manipulation flex-col items-center justify-center rounded-xl border border-rose-100 bg-white/90 px-1 py-1 text-[10px] font-bold text-[#5C3448] transition-transform duration-150 hover:bg-rose-50/80 active:scale-95 ${
+                hideBalloonRide ? 'w-[calc(33.333%-5px)]' : ''
+              }`}
             >
               <span className="text-[14px] leading-none" aria-hidden="true">
                 🎀
@@ -233,11 +344,17 @@ export const ModinoMiniMenu: React.FC<ModinoMiniMenuProps> = ({
             <button
               type="button"
               data-testid="modino-menu-stars-btn"
-              onClick={() => {
+              onPointerDown={stopBubbleOnly}
+              onTouchStart={stopBubbleOnly}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
                 onStartCatchStars();
                 onClose();
               }}
-              className={`flex min-h-[38px] cursor-pointer flex-col items-center justify-center rounded-xl border px-1 py-1 text-[10px] font-bold transition-transform duration-150 active:scale-95 ${
+              className={`flex min-h-[38px] cursor-pointer touch-manipulation flex-col items-center justify-center rounded-xl border px-1 py-1 text-[10px] font-bold transition-transform duration-150 active:scale-95 ${
+                hideBalloonRide ? 'w-[calc(33.333%-5px)]' : ''
+              } ${
                 isCatchStarsActive
                   ? 'border-amber-300 bg-amber-100/90 text-amber-800'
                   : 'border-rose-100 bg-white/90 text-[#5C3448] hover:bg-amber-50/80'
@@ -252,11 +369,17 @@ export const ModinoMiniMenu: React.FC<ModinoMiniMenuProps> = ({
             <button
               type="button"
               data-testid="modino-menu-selfie-btn"
-              onClick={() => {
+              onPointerDown={stopBubbleOnly}
+              onTouchStart={stopBubbleOnly}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
                 onTriggerSelfie();
                 onClose();
               }}
-              className="flex min-h-[38px] cursor-pointer flex-col items-center justify-center rounded-xl border border-rose-100 bg-white/90 px-1 py-1 text-[10px] font-bold text-[#5C3448] transition-transform duration-150 hover:bg-rose-50/80 active:scale-95"
+              className={`flex min-h-[38px] cursor-pointer touch-manipulation flex-col items-center justify-center rounded-xl border border-rose-100 bg-white/90 px-1 py-1 text-[10px] font-bold text-[#5C3448] transition-transform duration-150 hover:bg-rose-50/80 active:scale-95 ${
+                hideBalloonRide ? 'w-[calc(33.333%-5px)]' : ''
+              }`}
             >
               <span className="text-[14px] leading-none" aria-hidden="true">
                 📸
@@ -264,27 +387,41 @@ export const ModinoMiniMenu: React.FC<ModinoMiniMenuProps> = ({
               <span className="mt-0.5 leading-none">{MODINO_MINI_MENU_LABELS.selfie}</span>
             </button>
 
-            <button
-              type="button"
-              data-testid="modino-menu-balloon-btn"
-              onClick={() => {
-                onBalloonRide();
-                onClose();
-              }}
-              className="flex min-h-[38px] cursor-pointer flex-col items-center justify-center rounded-xl border border-rose-100 bg-white/90 px-1 py-1 text-[10px] font-bold text-[#5C3448] transition-transform duration-150 hover:bg-rose-50/80 active:scale-95"
-            >
-              <span className="text-[14px] leading-none" aria-hidden="true">
-                🎈
-              </span>
-              <span className="mt-0.5 leading-none">{MODINO_MINI_MENU_LABELS.topRide}</span>
-            </button>
+            {!hideBalloonRide && (
+              <button
+                type="button"
+                data-testid="modino-menu-balloon-btn"
+                onPointerDown={stopBubbleOnly}
+                onTouchStart={stopBubbleOnly}
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onBalloonRide();
+                  onClose();
+                }}
+                className="flex min-h-[38px] cursor-pointer touch-manipulation flex-col items-center justify-center rounded-xl border border-rose-100 bg-white/90 px-1 py-1 text-[10px] font-bold text-[#5C3448] transition-transform duration-150 hover:bg-rose-50/80 active:scale-95"
+              >
+                <span className="text-[14px] leading-none" aria-hidden="true">
+                  🎈
+                </span>
+                <span className="mt-0.5 leading-none">{MODINO_MINI_MENU_LABELS.topRide}</span>
+              </button>
+            )}
 
             <button
               type="button"
               data-testid="modino-menu-mic-btn"
               aria-pressed={isMicBounceOn}
-              onClick={onToggleMicBounce}
-              className={`flex min-h-[38px] cursor-pointer flex-col items-center justify-center rounded-xl border px-1 py-1 text-[10px] font-bold transition-transform duration-150 active:scale-95 ${
+              onPointerDown={stopBubbleOnly}
+              onTouchStart={stopBubbleOnly}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onToggleMicBounce();
+              }}
+              className={`flex min-h-[38px] cursor-pointer touch-manipulation flex-col items-center justify-center rounded-xl border px-1 py-1 text-[10px] font-bold transition-transform duration-150 active:scale-95 ${
+                hideBalloonRide ? 'w-[calc(33.333%-5px)]' : ''
+              } ${
                 isMicBounceOn
                   ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
                   : 'border-rose-100 bg-white/90 text-[#5C3448] hover:bg-rose-50/80'
@@ -303,7 +440,13 @@ export const ModinoMiniMenu: React.FC<ModinoMiniMenuProps> = ({
           {showSnackTray && (
             <div
               data-testid="modino-snack-tray"
-              className="mt-2 rounded-xl border border-rose-200/80 bg-white/95 p-1.5"
+              onPointerDown={stopBubbleOnly}
+              onTouchStart={stopBubbleOnly}
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+              }}
+              className="pointer-events-auto mt-2 touch-manipulation rounded-xl border border-rose-200/80 bg-white/95 p-1.5"
             >
               <p className="mb-1 text-center text-[9.5px] font-semibold text-rose-500">
                 {MODINO_MINI_MENU_LABELS.snackHint}
@@ -314,10 +457,15 @@ export const ModinoMiniMenu: React.FC<ModinoMiniMenuProps> = ({
                     key={snack.id}
                     type="button"
                     data-testid={`modino-snack-${snack.id}`}
+                    onTouchStart={stopBubbleOnly}
                     onPointerDown={(e) => handleSnackPointerDown(e, snack.id, snack.emoji)}
                     onPointerMove={handleSnackPointerMove}
                     onPointerUp={(e) => handleSnackPointerUp(e, snack.id)}
-                    onPointerCancel={() => setDraggingSnack(null)}
+                    onPointerCancel={(e) => {
+                      e.stopPropagation();
+                      setDraggingSnack(null);
+                    }}
+                    onClick={(e) => handleSnackClick(e, snack.id, snack.emoji)}
                     className="flex min-h-[36px] touch-none cursor-grab flex-col items-center justify-center rounded-lg border border-rose-100 bg-rose-50/60 px-1 py-1 text-[10px] font-bold text-[#5C3448] transition-transform duration-150 hover:bg-rose-100/70 active:scale-95"
                   >
                     <span className="text-[16px] leading-none" aria-hidden="true">
@@ -336,7 +484,7 @@ export const ModinoMiniMenu: React.FC<ModinoMiniMenuProps> = ({
       {draggingSnack && draggingSnack.moved && (
         <span
           aria-hidden="true"
-          className="pointer-events-none fixed left-0 top-0 z-[90] select-none text-2xl drop-shadow-md"
+          className="pointer-events-none fixed left-0 top-0 z-[95] select-none text-2xl drop-shadow-md"
           style={{
             transform: `translate3d(${draggingSnack.x - 14}px, ${draggingSnack.y - 14}px, 0) scale(1.22)`,
           }}
@@ -347,3 +495,4 @@ export const ModinoMiniMenu: React.FC<ModinoMiniMenuProps> = ({
     </div>
   );
 };
+

@@ -29,7 +29,11 @@ export const PHASE_3_START_ELAPSED_SEC = PHASE_1_PREFLIGHT_SEC + PHASE_2_MODINO_
 export const PHASE_4_START_ELAPSED_SEC = PHASE_3_START_ELAPSED_SEC + PHASE_3_STORY_SEC; // 210
 
 export const MODINO_ENTRANCE_DURATION_SEC = 12;
-export const MODINO_FAREWELL_START_OFFSET_SEC = 55; // 11:57:55
+export const MODINO_FAREWELL_START_OFFSET_SEC = 55; // 11:57:55 (standard 60s Phase 2)
+export const MODINO_FAREWELL_BEFORE_STORY_SEC = 5; // Final 5s before 11:58:00 (remainingSec <= 125)
+export const EARLY_MODINO_FLASH_DURATION_MS = 750;
+export const EARLY_MODINO_FLASH_COPY = 'All Set! Someone Cute Arrived Early ✨';
+export const EARLY_MODINO_EYEBROW = 'EARLY VIP ARRIVAL · SPECIAL GUEST';
 
 export type PreMidnightStartSec = 240 | 180 | 120 | 30;
 
@@ -213,13 +217,28 @@ export interface PreMidnightState {
   isFinalFiveSeconds: boolean;
 }
 
+export interface PreMidnightStateOptions {
+  /** True once both micReady (micStatus === 'granted') and volumeConfirmed are completed. */
+  allPermissionsReady?: boolean;
+  /**
+   * Show-elapsed second (0..60) when Phase 2 (Modino Debut) began
+   * (e.g., 22 if permissions completed at 11:56:22, or 60 if auto-advanced at 11:57:00).
+   */
+  modinoStartedAtElapsedSec?: number | null;
+}
+
 /**
  * Computes the deterministic Pre-Midnight Show state from remaining seconds until
  * 12:00:00 AM IST on 03 Dec 2026.
  *
- * Supports mid-show joining cleanly at any exact second (e.g. 210s, 145s, 72s, 12s).
+ * Supports mid-show joining cleanly at any exact second (e.g. 210s, 145s, 72s, 12s)
+ * and early Phase 1 -> Phase 2 Modino debut when permissions complete before 11:57:00,
+ * while strictly locking Phase 3 (11:58:00) and Phase 4 (11:59:30 -> 12:00:00) to IST time.
  */
-export function computePreMidnightState(remainingSec: number): PreMidnightState {
+export function computePreMidnightState(
+  remainingSec: number,
+  options?: PreMidnightStateOptions,
+): PreMidnightState {
   if (!Number.isFinite(remainingSec) || remainingSec <= 0) {
     return {
       phase: 'unlocked',
@@ -281,30 +300,47 @@ export function computePreMidnightState(remainingSec: number): PreMidnightState 
     };
   }
 
-  // Phase 1: Pre-Flight Check (11:56:00 -> 11:57:00, elapsedSec 0..59.999)
-  if (elapsedSec < PHASE_2_START_ELAPSED_SEC) {
-    return {
-      phase: 'preflight',
-      remainingSec: clampedRemaining,
-      elapsedSec,
-      progressPct,
-      modinoSubStage: null,
-      beatIndex: -1,
-      beat: null,
-      displayCountdownDigit,
-      isFinalTenSeconds: false,
-      isFinalFiveSeconds: false,
-    };
-  }
-
-  // Phase 2: Cinematic Modino Debut & Playground (11:57:00 -> 11:58:00, elapsedSec 60..119.999)
+  // Phase 1 & Phase 2 window (11:56:00 -> 11:58:00, elapsedSec 0..119.999, remainingSec > 120)
   if (elapsedSec < PHASE_3_START_ELAPSED_SEC) {
-    const modinoElapsed = elapsedSec - PHASE_2_START_ELAPSED_SEC;
+    const hasEarlyStartAnchor =
+      typeof options?.modinoStartedAtElapsedSec === 'number' &&
+      Number.isFinite(options.modinoStartedAtElapsedSec) &&
+      elapsedSec >= options.modinoStartedAtElapsedSec;
+    const isEarlyUnlocked = Boolean(options?.allPermissionsReady) || hasEarlyStartAnchor;
+
+    // Phase 1: Stay on Pre-Flight Check until 11:57:00 unless permissions unlocked Modino early
+    if (elapsedSec < PHASE_2_START_ELAPSED_SEC && !isEarlyUnlocked) {
+      return {
+        phase: 'preflight',
+        remainingSec: clampedRemaining,
+        elapsedSec,
+        progressPct,
+        modinoSubStage: null,
+        beatIndex: -1,
+        beat: null,
+        displayCountdownDigit,
+        isFinalTenSeconds: false,
+        isFinalFiveSeconds: false,
+      };
+    }
+
+    // Phase 2: Cinematic Modino Debut & Playground (either early after permissions or auto at 11:57:00)
+    const effectiveModinoStartSec =
+      typeof options?.modinoStartedAtElapsedSec === 'number' &&
+      Number.isFinite(options.modinoStartedAtElapsedSec)
+        ? Math.max(0, Math.min(PHASE_2_START_ELAPSED_SEC, options.modinoStartedAtElapsedSec))
+        : elapsedSec < PHASE_2_START_ELAPSED_SEC
+          ? elapsedSec
+          : PHASE_2_START_ELAPSED_SEC;
+
+    const modinoElapsed = Math.max(0, elapsedSec - effectiveModinoStartSec);
+    const farewellStartElapsedSec = PHASE_3_START_ELAPSED_SEC - MODINO_FAREWELL_BEFORE_STORY_SEC;
+
     let modinoSubStage: ModinoDebutSubStage = 'playground';
-    if (modinoElapsed < MODINO_ENTRANCE_DURATION_SEC) {
-      modinoSubStage = 'entrance';
-    } else if (modinoElapsed >= MODINO_FAREWELL_START_OFFSET_SEC) {
+    if (elapsedSec >= farewellStartElapsedSec) {
       modinoSubStage = 'farewell';
+    } else if (modinoElapsed < MODINO_ENTRANCE_DURATION_SEC) {
+      modinoSubStage = 'entrance';
     }
 
     return {

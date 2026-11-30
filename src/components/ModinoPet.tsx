@@ -3,8 +3,10 @@ import {
   useEffect,
   useRef,
   useState,
+  type AnimationEvent as ReactAnimationEvent,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
 } from 'react';
 import { X } from 'lucide-react';
 import { trackEvent } from '../utils/analytics';
@@ -75,6 +77,7 @@ import {
   MODINO_PEEK_MAX_MS,
   MODINO_PEEK_MIN_MS,
   MODINO_PINCH_SCALE_THRESHOLD,
+  MODINO_SNACKS,
   MODINO_XP_REWARDS,
   addModinoXp,
   computePinchRatio,
@@ -195,6 +198,25 @@ const WAKE_FOLLOWUP_DELAY_MS = 650;
 const ANALYTICS_THROTTLE_MS = 4000;
 const DRAG_BUBBLE_CYCLE_MS = 1350;
 
+export interface ModinoExternalCue {
+  key: number;
+  mood: ModinoMood;
+  pose?: ModinoPoseOverride;
+  blush?: ModinoBlushLevel;
+  text: string;
+  particleTheme?: ModinoParticleTheme;
+  durationMs?: number;
+  playSfx?: UiSfxName;
+  holdPose?: boolean;
+}
+
+interface FlyingSnackState {
+  id: number;
+  emoji: string;
+  startX: number;
+  startY: number;
+}
+
 interface ModinoPetProps {
   isSiteRevealed: boolean;
   /** True strictly once the Stage 3 -> Stage 4 silk curtain / crossfade transition has finished */
@@ -204,6 +226,12 @@ interface ModinoPetProps {
   isBlockedByOverlay: boolean;
   /** Delay after silk curtain completion before Modino glides into view and delivers its welcome greeting */
   entranceDelayMs?: number;
+  /** 'dock' for Stage 4 bottom-left companion, 'pre_midnight' for centered 11:57-11:58 spotlight arena */
+  variant?: 'dock' | 'pre_midnight';
+  /** Optional arena container used to clamp drag & wall-bounce fling in 'pre_midnight' mode */
+  arenaRef?: RefObject<HTMLElement | null>;
+  /** Optional scripted entrance / farewell cue delivered by PreMidnightShow */
+  externalCue?: ModinoExternalCue | null;
 }
 
 const SECTION_OBSERVER_MAP: ReadonlyArray<{
@@ -225,8 +253,12 @@ export function ModinoPet({
   curtainCompletedAtMs,
   isBlockedByOverlay,
   entranceDelayMs = MODINO_DEFAULT_ENTRANCE_DELAY_MS,
+  variant = 'dock',
+  arenaRef,
+  externalCue = null,
 }: ModinoPetProps) {
-  const [mood, setMood] = useState<ModinoMood>('idle');
+  const isPreMidnight = variant === 'pre_midnight';
+  const [mood, setMood] = useState<ModinoMood>(isPreMidnight ? 'happy_smile' : 'idle');
   const [bubbleText, setBubbleText] = useState<string | null>(null);
   const [bubbleKey, setBubbleKey] = useState(0);
   const [tapRippleKey, setTapRippleKey] = useState(0);
@@ -236,7 +268,7 @@ export function ModinoPet({
   const [liveAnimKey, setLiveAnimKey] = useState(0);
   const [liveConfetti, setLiveConfetti] = useState<LiveConfettiParticle[]>([]);
   const [isTucked, setIsTucked] = useState(false);
-  const [hasEntered, setHasEntered] = useState(false);
+  const [hasEntered, setHasEntered] = useState(isPreMidnight);
   const [isTabHidden, setIsTabHidden] = useState(
     () => typeof document !== 'undefined' && document.hidden,
   );
@@ -268,10 +300,12 @@ export function ModinoPet({
   const [showSelfieFlash, setShowSelfieFlash] = useState(false);
   const [catchStars, setCatchStars] = useState<ModinoCatchStar[]>([]);
   const [customParticles, setCustomParticles] = useState<ModinoCustomParticle[]>([]);
+  const [flyingSnack, setFlyingSnack] = useState<FlyingSnackState | null>(null);
+  const [debutEnterDone, setDebutEnterDone] = useState<boolean>(!isPreMidnight);
 
   const dockRef = useRef<HTMLDivElement | null>(null);
   const avatarBtnRef = useRef<HTMLButtonElement | null>(null);
-  const moodRef = useRef<ModinoMood>('idle');
+  const moodRef = useRef<ModinoMood>(isPreMidnight ? 'happy_smile' : 'idle');
 
   const {
     offset: dragOffset,
@@ -370,6 +404,9 @@ export function ModinoPet({
   const specialEffectTimerRef = useRef<number | null>(null);
   const tapliCheerTimerRef = useRef<number | null>(null);
   const customParticleTimerRef = useRef<number | null>(null);
+  const flyingSnackTimerRef = useRef<number | null>(null);
+  const flyingSnackIdRef = useRef(1);
+  const lastExternalCueKeyRef = useRef<number | null>(null);
   const lastPatHapticMsRef = useRef(0);
   const activePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const pinchStartDistRef = useRef<number | null>(null);
@@ -429,10 +466,12 @@ export function ModinoPet({
     clearTimer(specialEffectTimerRef);
     clearTimer(tapliCheerTimerRef);
     clearTimer(customParticleTimerRef);
+    clearTimer(flyingSnackTimerRef);
     setLiveConfetti([]);
     setActionParticles([]);
     setCustomParticles([]);
     setCatchStars([]);
+    setFlyingSnack(null);
     setPoseOverride('none');
     setBlushLevel('normal');
     setIsDragging(false);
@@ -885,17 +924,17 @@ export function ModinoPet({
 
   // Reset entrance state cleanly whenever a full Replay Intro clears `curtainCompletedAtMs` back to `null`
   useEffect(() => {
+    if (isPreMidnight) return;
     if (curtainCompletedAtMs === null) {
       clearTimer(greetingTimerRef);
       hasGreetedRef.current = false;
       hasEnteredRef.current = false;
       setHasEntered(false);
     }
-  }, [curtainCompletedAtMs]);
+  }, [curtainCompletedAtMs, isPreMidnight]);
 
   // Staggered entrance + signature welcome greeting strictly 2.0s AFTER silk curtain completion.
-  // Anchored to `curtainCompletedAtMs` so lazy-chunk mount timing, brief lightboxes, or tab switches
-  // never cause timing drift or leave Modino stuck invisible.
+  // In 'pre_midnight' mode, Modino enters immediately on the centered spotlight stage.
   useEffect(() => {
     if (!isActive) {
       clearAllTimers();
@@ -903,6 +942,16 @@ export function ModinoPet({
       setBubbleText(null);
       setIsBubbleSleepy(false);
       return;
+    }
+
+    if (isPreMidnight) {
+      hasGreetedRef.current = true;
+      hasEnteredRef.current = true;
+      setHasEntered(true);
+      scheduleSleepCountdown();
+      return () => {
+        clearAllTimers();
+      };
     }
 
     if (!hasGreetedRef.current && !isTucked) {
@@ -942,6 +991,7 @@ export function ModinoPet({
     };
   }, [
     isActive,
+    isPreMidnight,
     isTucked,
     entranceDelayMs,
     curtainCompletedAtMs,
@@ -951,9 +1001,9 @@ export function ModinoPet({
     showReaction,
   ]);
 
-  // Listen to global Modino CustomEvent bus.
-  // If user interacts on the Hero during the 1s grace window, appear smoothly and handle it cleanly without double-greeting!
+  // Listen to global Modino CustomEvent bus (Stage 4 dock only).
   useEffect(() => {
+    if (isPreMidnight) return;
     const handleBusEvent = (event: Event) => {
       const detail = (event as CustomEvent<ModinoEventDetail>).detail;
       if (!detail?.category) return;
@@ -1038,10 +1088,10 @@ export function ModinoPet({
   }, [deliverLiveBroadcastNow, hasEntered, isActive, isTucked]);
 
   // Real-time Firestore listener for Remote Modino Live Broadcasts (/site_config/live_broadcast).
-  // Strictly gated to Stage 4 after Modino's +2s post-curtain arrival (never interrupts Stages 1, 2, or 3).
+  // Strictly gated to Stage 4 after Modino's +2s post-curtain arrival (never interrupts Stages 1, 2, or 3 or PreMidnightShow).
   // Remains active even when Modino is sleeping or tucked so live messages auto-wake and untuck her.
   useEffect(() => {
-    if (!isSiteRevealed || !isReadyAfterCurtain || isBlockedByOverlay || !hasEntered) {
+    if (isPreMidnight || !isSiteRevealed || !isReadyAfterCurtain || isBlockedByOverlay || !hasEntered) {
       return;
     }
 
@@ -1071,13 +1121,14 @@ export function ModinoPet({
     handleIncomingLiveBroadcast,
     hasEntered,
     isBlockedByOverlay,
+    isPreMidnight,
     isReadyAfterCurtain,
     isSiteRevealed,
   ]);
 
   // Global passive activity tracker for 40s inactivity sleep, instant wake-up, and fast scroll cheer
   useEffect(() => {
-    if (!isActive || isTucked || !hasEntered) return;
+    if (isPreMidnight || !isActive || isTucked || !hasEntered) return;
 
     lastScrollYRef.current = window.scrollY;
     lastScrollTimeRef.current = performance.now();
@@ -1230,9 +1281,9 @@ export function ModinoPet({
     };
   }, [isActive, isTucked, hasEntered]);
 
-  // Single lightweight IntersectionObserver fallback for non-clicked sections (once per section)
+  // Single lightweight IntersectionObserver fallback for non-clicked sections (Stage 4 dock only)
   useEffect(() => {
-    if (!isActive || isTucked || !hasEntered || typeof IntersectionObserver === 'undefined') return;
+    if (isPreMidnight || !isActive || isTucked || !hasEntered || typeof IntersectionObserver === 'undefined') return;
 
     const observer = new IntersectionObserver(
       (entries) => {
@@ -1272,7 +1323,7 @@ export function ModinoPet({
       window.clearTimeout(rescanTimer);
       observer.disconnect();
     };
-  }, [isActive, isTucked, hasEntered, triggerCategoryReaction]);
+  }, [isActive, isPreMidnight, isTucked, hasEntered, triggerCategoryReaction]);
 
   const executeLivelyTap = useCallback(() => {
     const nowMs = Date.now();
@@ -1483,9 +1534,9 @@ export function ModinoPet({
     },
   });
 
-  // Feature #8: Peek-a-Boo Mode (45s to 65s untouched idle -> slides behind left edge)
+  // Feature #8: Peek-a-Boo Mode (Stage 4 dock only — disabled in PreMidnightShow spotlight)
   useEffect(() => {
-    if (!isActive || isTucked || !hasEntered) {
+    if (isPreMidnight || !isActive || isTucked || !hasEntered) {
       clearTimer(peekTimerRef);
       return;
     }
@@ -1521,14 +1572,85 @@ export function ModinoPet({
       cancelled = true;
       clearTimer(peekTimerRef);
     };
-  }, [isActive, isTucked, hasEntered]);
+  }, [isActive, isPreMidnight, isTucked, hasEntered]);
+
+  // Deliver scripted PreMidnightShow entrance spin & 11:57:55 farewell wave cues cleanly
+  useEffect(() => {
+    if (!externalCue || !isActive) return;
+    if (lastExternalCueKeyRef.current === externalCue.key) return;
+    lastExternalCueKeyRef.current = externalCue.key;
+
+    clearTimer(poseResetTimerRef);
+    clearTimer(blushResetTimerRef);
+    setIsPeekABoo(false);
+    setIsMiniMenuOpen(false);
+    applyMood(externalCue.mood);
+    setPoseOverride(externalCue.pose ?? 'none');
+    setPoseAnimKey((k) => k + 1);
+    setBlushLevel(externalCue.blush ?? 'normal');
+    if (externalCue.particleTheme) {
+      spawnActionParticles(externalCue.particleTheme);
+    }
+    if (externalCue.playSfx) {
+      playUiSfx(externalCue.playSfx);
+    }
+    showTemporaryStatusBubble(
+      externalCue.text,
+      externalCue.holdPose ? 0 : externalCue.durationMs ?? 4500,
+    );
+
+    if (!externalCue.holdPose) {
+      poseResetTimerRef.current = window.setTimeout(() => {
+        poseResetTimerRef.current = null;
+        if (!isDraggingRef.current) {
+          setPoseOverride('none');
+          setBlushLevel('normal');
+          if (moodRef.current !== 'sleepy_zzz') {
+            applyMood('happy_smile');
+          }
+        }
+      }, externalCue.durationMs ?? 1350);
+    }
+  }, [applyMood, externalCue, isActive, showTemporaryStatusBubble, spawnActionParticles]);
 
   // Mini-Menu Action Handlers (Feed, Closet, Catch Stars, Selfie, Balloon Top Ride)
   const handleFeedSnack = useCallback(
-    (snackId: ModinoSnackId) => {
+    (
+      snackId: ModinoSnackId,
+      meta?: { emoji: string; originX?: number; originY?: number },
+    ) => {
       if (!isActiveRef.current || isTuckedRef.current) return;
       setIsPeekABoo(false);
       clearTimer(specialEffectTimerRef);
+      clearTimer(flyingSnackTimerRef);
+
+      const snackDef = MODINO_SNACKS.find((s) => s.id === snackId);
+      const emoji = meta?.emoji ?? snackDef?.emoji ?? '🍰';
+      let startX = -22;
+      let startY = 26;
+      const btnEl = avatarBtnRef.current;
+      if (btnEl && typeof meta?.originX === 'number' && typeof meta?.originY === 'number') {
+        const rect = btnEl.getBoundingClientRect();
+        const mouthX = rect.left + rect.width * 0.5;
+        const mouthY = rect.top + rect.height * 0.58;
+        startX = Math.max(-140, Math.min(140, Math.round(meta.originX - mouthX)));
+        startY = Math.max(-140, Math.min(140, Math.round(meta.originY - mouthY)));
+      }
+
+      if (!prefersReducedMotion()) {
+        flyingSnackIdRef.current += 1;
+        setFlyingSnack({
+          id: flyingSnackIdRef.current,
+          emoji,
+          startX,
+          startY,
+        });
+        flyingSnackTimerRef.current = window.setTimeout(() => {
+          flyingSnackTimerRef.current = null;
+          setFlyingSnack(null);
+        }, 370);
+      }
+
       setIsChomping(true);
       setBlushLevel('blush');
       applyMood('happy_smile');
@@ -1546,7 +1668,7 @@ export function ModinoPet({
         // silent
       }
       playUiSfx('giggle');
-      showTemporaryStatusBubble(MODINO_30_LINES.snackYum, 2600);
+      showTemporaryStatusBubble(MODINO_30_LINES.snackYum, 2800);
       awardFriendshipXp(MODINO_XP_REWARDS.feed_snack);
 
       specialEffectTimerRef.current = window.setTimeout(() => {
@@ -1800,12 +1922,20 @@ export function ModinoPet({
       recordPhysicsSample(e.clientX, e.clientY, performance.now());
 
       const rect = btn.getBoundingClientRect();
-      const homeRect: ModinoRectLike = {
-        left: rect.left - dragOffset.x,
-        top: rect.top - dragOffset.y,
-        width: rect.width,
-        height: rect.height,
-      };
+      const arenaRect = isPreMidnight && arenaRef?.current ? arenaRef.current.getBoundingClientRect() : null;
+      const homeRect: ModinoRectLike = arenaRect
+        ? {
+            left: rect.left - arenaRect.left - dragOffset.x,
+            top: rect.top - arenaRect.top - dragOffset.y,
+            width: rect.width,
+            height: rect.height,
+          }
+        : {
+            left: rect.left - dragOffset.x,
+            top: rect.top - dragOffset.y,
+            width: rect.width,
+            height: rect.height,
+          };
       const relX = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
       const relY = rect.height > 0 ? (e.clientY - rect.top) / rect.height : 0.5;
 
@@ -1858,9 +1988,11 @@ export function ModinoPet({
     },
     [
       applyMood,
+      arenaRef,
       awardFriendshipXp,
       dragOffset.x,
       dragOffset.y,
+      isPreMidnight,
       recordPhysicsSample,
       resetPhysicsSamples,
       showTemporaryStatusBubble,
@@ -1980,6 +2112,7 @@ export function ModinoPet({
           return;
         }
         session.hasDragged = true;
+        setDebutEnterDone(true);
         setGestureMode('drag');
         setIsDragging(true);
         setIsMiniMenuOpen(false);
@@ -2013,21 +2146,25 @@ export function ModinoPet({
       session.lastY = e.clientY;
       recordPhysicsSample(e.clientX, e.clientY, performance.now());
 
+      const arenaRect =
+        isPreMidnight && arenaRef?.current ? arenaRef.current.getBoundingClientRect() : null;
       const clamped = clampModinoDragOffset({
         dx: rawDx,
         dy: rawDy,
         dockRect: session.dockRect,
-        viewportW: window.innerWidth,
-        viewportH: window.innerHeight,
-        marginPx: 14,
+        viewportW: arenaRect ? arenaRect.width : window.innerWidth,
+        viewportH: arenaRect ? arenaRect.height : window.innerHeight,
+        marginPx: arenaRect ? 10 : 14,
       });
 
       updatePhysicsDragOffset(clamped.x, clamped.y, deltaX);
     },
     [
       applyMood,
+      arenaRef,
       awardFriendshipXp,
       emitMicroHearts,
+      isPreMidnight,
       recordPhysicsSample,
       scheduleDragBubbleCycle,
       showTemporaryStatusBubble,
@@ -2121,11 +2258,13 @@ export function ModinoPet({
           scheduleSleepCountdown();
         };
 
+        const arenaRect =
+          isPreMidnight && arenaRef?.current ? arenaRef.current.getBoundingClientRect() : null;
         releasePhysicsFromDrag({
           currentOffset: dragOffset,
           dockRect: session.dockRect,
-          viewportW: window.innerWidth,
-          viewportH: window.innerHeight,
+          viewportW: arenaRect ? arenaRect.width : window.innerWidth,
+          viewportH: arenaRect ? arenaRect.height : window.innerHeight,
           reducedMotion: prefersReducedMotion(),
           onGentleSnapStart: () => {
             try {
@@ -2200,9 +2339,11 @@ export function ModinoPet({
     },
     [
       applyMood,
+      arenaRef,
       awardFriendshipXp,
       dragOffset,
       executeLivelyTap,
+      isPreMidnight,
       releasePhysicsFromDrag,
       scheduleSleepCountdown,
       showTemporaryStatusBubble,
@@ -2306,35 +2447,94 @@ export function ModinoPet({
     activeHeadgear === 'tapli_helmet';
   const broadcastAct = isBubbleLive ? resolveBroadcastActingMode(activeLiveMood) : 'none';
 
-  const wallSquashScale =
+  const scaleTransform =
     wallSquash === 'horizontal'
-      ? 'scale(0.82, 1.18)'
+      ? 'scale(0.84, 1.16)'
       : wallSquash === 'vertical'
-        ? 'scale(1.18, 0.82)'
+        ? 'scale(1.16, 0.84)'
         : isMegaModino
-          ? `scale(${MODINO_MEGA_SCALE})`
+          ? `scale(${MODINO_MEGA_SCALE}, ${MODINO_MEGA_SCALE})`
           : isHugCharging
-            ? 'scale(1.16)'
-            : 'scale(1)';
+            ? 'scale(1.16, 1.16)'
+            : 'scale(1, 1)';
 
   const peekTranslateX = isPeekABoo && !isDragging && !isFlinging ? '-38%' : '0px';
 
-  const dragTransformStyle: CSSProperties = {
-    transform: `translate3d(calc(${dragOffset.x}px + ${peekTranslateX}), ${dragOffset.y}px, 0) rotate(${dragTiltDeg}deg) ${wallSquashScale}`,
-    transformOrigin: 'bottom left',
-    transition: isSnappingBack
-      ? `transform ${MODINO_SNAPBACK_DURATION_MS}ms cubic-bezier(0.34, 1.56, 0.64, 1)`
-      : isMegaModino || isHugCharging || isPeekABoo
-        ? 'transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1)'
-        : 'none',
-    willChange:
-      isDragging || isSnappingBack || isFlinging || isMegaModino ? 'transform' : undefined,
+  // LAYER 1: Outer Position Layer — translate3d(x, y, 0) ONLY.
+  // Strictly transition: none during active drag & rAF fling; spring transition ONLY during snap-back.
+  const positionLayerStyle: CSSProperties = {
+    transform: `translate3d(calc(${dragOffset.x}px + ${peekTranslateX}), ${dragOffset.y}px, 0)`,
+    transformOrigin: '50% 50%',
+    transition:
+      isDragging || isFlinging
+        ? 'none'
+        : isSnappingBack
+          ? `transform ${MODINO_SNAPBACK_DURATION_MS}ms cubic-bezier(0.34, 1.56, 0.64, 1)`
+          : isPeekABoo
+            ? 'transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1)'
+            : 'none',
+    willChange: 'transform',
+  };
+
+  // LAYER 2: Middle Scale / Squash & Drag-Tilt Layer — scale(sx, sy) rotate(tiltDeg) ONLY.
+  // Zero transition during live drag/fling frames so 0.22 lerp tilt stays 120Hz silky smooth.
+  const scaleTiltLayerStyle: CSSProperties = {
+    transform: `${scaleTransform} rotate(${dragTiltDeg}deg)`,
+    transformOrigin: '50% 50%',
+    transition:
+      isDragging || isFlinging
+        ? 'none'
+        : isSnappingBack
+          ? `transform ${MODINO_SNAPBACK_DURATION_MS}ms cubic-bezier(0.34, 1.56, 0.64, 1)`
+          : isMegaModino || isHugCharging
+            ? 'transform 320ms cubic-bezier(0.34, 1.56, 0.64, 1)'
+            : 'transform 180ms cubic-bezier(0.22, 1, 0.36, 1)',
+    willChange: 'transform',
+  };
+
+  // LAYER 3: Inner Animation Layer — Pure CSS @keyframes ONLY (ZERO inline transform, transition: none).
+  const innerAnimClass = !isActive
+    ? ''
+    : isBubbleLive && activeLiveMood
+      ? LIVE_MOOD_ANIM_CLASS[activeLiveMood]
+      : isBackflipping
+        ? 'modino-anim-backflip'
+        : isDizzyWobble || isDizzySpinning
+          ? 'modino-anim-dizzy'
+          : poseOverride === 'twirl'
+            ? 'modino-anim-twirl'
+            : poseOverride === 'happy_wiggle'
+              ? 'modino-anim-wiggle'
+              : mood === 'jump' && poseOverride === 'none' && !isDragging && !isFlinging
+                ? 'modino-anim-jump'
+                : isPreMidnight && !debutEnterDone && !isDragging && !isFlinging && !isSnappingBack
+                  ? 'animate-modino-debut-enter'
+                  : '';
+
+  const handleInnerAnimationEnd = (e: ReactAnimationEvent<HTMLSpanElement>) => {
+    // Ignore bubbled animationend events from nested SVG children (blink, ear idle, etc.)
+    if (e.target !== e.currentTarget) return;
+    if (e.animationName === 'modino-twirl-smooth' || e.animationName === 'modino-wiggle-smooth') {
+      clearTimer(poseResetTimerRef);
+      if (!isDraggingRef.current) {
+        setPoseOverride('none');
+      }
+      return;
+    }
+    if (e.animationName === 'modino-backflip-smooth') {
+      setIsBackflipping(false);
+      return;
+    }
+    if (e.animationName === 'modino-debut-enter') {
+      setDebutEnterDone(true);
+    }
   };
 
   return (
     <div
       ref={dockRef}
-      data-testid="modino-pet-dock"
+      data-testid={isPreMidnight ? 'modino-pre-midnight-stage' : 'modino-pet-dock'}
+      data-variant={variant}
       data-mood={mood}
       data-pose={poseOverride}
       data-blush={blushLevel}
@@ -2347,48 +2547,66 @@ export function ModinoPet({
       data-modino-entered={hasEntered ? 'true' : 'false'}
       data-sleep-state={mood === 'sleepy_zzz' ? 'sleeping' : 'awake'}
       aria-hidden={!hasEntered || undefined}
-      className={`pointer-events-none fixed z-[36] flex flex-col items-start ${
-        hasEntered
-          ? 'animate-modino-entrance opacity-100'
-          : 'translate-y-[22px] opacity-0'
-      }`}
-      style={{
-        left: 'calc(clamp(10px, 2.2vmin, 24px) + var(--safe-left))',
-        bottom: 'calc(clamp(12px, 2.2vmin, 24px) + var(--safe-bottom))',
-      }}
+      className={
+        isPreMidnight
+          ? 'relative z-[30] flex flex-col items-center justify-center select-none'
+          : `pointer-events-none fixed ${isMiniMenuOpen ? 'z-[75]' : 'z-[36]'} flex flex-col items-start ${
+              hasEntered
+                ? 'animate-modino-entrance opacity-100'
+                : 'translate-y-[22px] opacity-0'
+            }`
+      }
+      style={
+        isPreMidnight
+          ? undefined
+          : {
+              left: 'calc(clamp(10px, 2.2vmin, 24px) + var(--safe-left))',
+              bottom: 'calc(clamp(12px, 2.2vmin, 24px) + var(--safe-bottom))',
+            }
+      }
     >
-      {/* Main Interactive Modino Character + Speech Bubble + Particles (translates smoothly during drag, fling & elastic snap-back) */}
+      {/* LAYER 1: Outer Position Layer — translate3d(x, y, 0) ONLY (zero keyframe/scale/rotate collisions) */}
       <div
         data-testid="modino-drag-stage"
-        className={`relative flex flex-col items-center ${
+        data-transform-layer="position"
+        className={`modino-layer-position relative flex flex-col items-center ${
           hasEntered ? 'pointer-events-auto' : 'pointer-events-none'
         }`}
-        style={dragTransformStyle}
+        style={positionLayerStyle}
       >
-        {/* Crisp Pastel Speech Bubble anchored above and to the right of Modino (hidden while Mini-Menu is open unless LIVE) */}
+        {/* Crisp Pastel Speech Bubble anchored above Modino (hidden while Mini-Menu is open unless LIVE) */}
         {bubbleText && (!isMiniMenuOpen || isBubbleLive) && (
           <button
-            key={bubbleKey}
+            key={`bubble-${bubbleKey}`}
             type="button"
-            data-testid="modino-speech-bubble"
+            data-testid={isPreMidnight ? 'modino-pre-midnight-speech-bubble' : 'modino-speech-bubble'}
             data-sleepy={isBubbleSleepy ? 'true' : 'false'}
             data-live-broadcast={isBubbleLive ? 'true' : 'false'}
             data-live-mood={isBubbleLive && activeLiveMood ? activeLiveMood : ''}
-            onClick={handleDismissBubble}
-            aria-label={isBubbleLive ? 'Dismiss live broadcast message' : 'Dismiss Modino speech bubble'}
-            className={`animate-modino-bubble pointer-events-auto absolute left-[4px] right-auto z-10 w-max origin-bottom-left rounded-[18px] px-3.5 py-2 sm:px-4 sm:py-2.5 text-left text-[12px] sm:text-[14px] lg:text-[14.5px] leading-[1.35] font-semibold text-[#3A1233] cursor-pointer transition-opacity duration-200 ${
-              isBubbleLive
-                ? 'border-[1.5px] border-[rgba(230,184,92,0.72)] bg-[#FFFDF8] shadow-[0_14px_30px_-8px_rgba(217,156,64,0.34),0_6px_14px_-6px_rgba(217,75,125,0.2)]'
-                : 'max-w-[min(195px,calc(100vw-32px))] sm:max-w-[min(260px,calc(100vw-32px))] lg:max-w-[min(285px,calc(100vw-32px))] border-[1.2px] border-[rgba(217,75,125,0.24)] bg-[#FFFDFB] shadow-[0_10px_26px_-10px_rgba(176,62,106,0.24)]'
-            } ${isBubbleSleepy ? 'opacity-85' : 'opacity-100'}`}
-            style={{
-              bottom: 'calc(clamp(58px, 10.5vmin, 100px) + 12px)',
-              ...(isBubbleLive
-                ? {
-                    maxWidth: 'min(300px, calc(100vw - 32px - var(--safe-left) - var(--safe-right)))',
-                  }
-                : {}),
+            onClick={(e) => {
+              e.stopPropagation();
+              handleDismissBubble();
             }}
+            aria-label={isBubbleLive ? 'Dismiss live broadcast message' : 'Dismiss Modino speech bubble'}
+            className={`animate-modino-bubble pointer-events-auto absolute z-10 w-max rounded-[18px] px-3.5 py-2 sm:px-4 sm:py-2.5 text-[12px] sm:text-[14px] lg:text-[14.5px] leading-[1.35] font-semibold text-[#3A1233] cursor-pointer transition-opacity duration-200 ${
+              isPreMidnight
+                ? 'left-1/2 -translate-x-1/2 origin-bottom text-center max-w-[min(82vw,310px)] border-[1.2px] border-[#E6B85C]/70 bg-[#FFFDFB]/97 shadow-[0_12px_28px_-10px_rgba(122,45,79,0.28)]'
+                : isBubbleLive
+                  ? 'left-[4px] right-auto origin-bottom-left text-left border-[1.5px] border-[rgba(230,184,92,0.72)] bg-[#FFFDF8] shadow-[0_14px_30px_-8px_rgba(217,156,64,0.34),0_6px_14px_-6px_rgba(217,75,125,0.2)]'
+                  : 'left-[4px] right-auto origin-bottom-left text-left max-w-[min(195px,calc(100vw-32px))] sm:max-w-[min(260px,calc(100vw-32px))] lg:max-w-[min(285px,calc(100vw-32px))] border-[1.2px] border-[rgba(217,75,125,0.24)] bg-[#FFFDFB] shadow-[0_10px_26px_-10px_rgba(176,62,106,0.24)]'
+            } ${isBubbleSleepy ? 'opacity-85' : 'opacity-100'}`}
+            style={
+              isPreMidnight
+                ? { bottom: 'calc(100% + 10px)' }
+                : {
+                    bottom: 'calc(clamp(58px, 10.5vmin, 100px) + 12px)',
+                    ...(isBubbleLive
+                      ? {
+                          maxWidth: 'min(300px, calc(100vw - 32px - var(--safe-left) - var(--safe-right)))',
+                        }
+                      : {}),
+                  }
+            }
           >
             {isBubbleLive && (
               <span
@@ -2414,10 +2632,12 @@ export function ModinoPet({
             {/* Tiny rotated cream pointer tail aiming straight down toward Modino's head */}
             <span
               aria-hidden="true"
-              className={`pointer-events-none absolute left-[22px] sm:left-[28px] right-auto -bottom-[6px] h-3 w-3 rotate-45 rounded-[2px] ${
-                isBubbleLive
-                  ? 'border-r-[1.5px] border-b-[1.5px] border-[rgba(230,184,92,0.72)] bg-[#FFFDF8]'
-                  : 'border-r-[1.2px] border-b-[1.2px] border-[rgba(217,75,125,0.24)] bg-[#FFFDFB]'
+              className={`pointer-events-none absolute -bottom-[6px] h-3 w-3 rotate-45 rounded-[2px] ${
+                isPreMidnight
+                  ? 'left-1/2 -translate-x-1/2 border-r-[1.2px] border-b-[1.2px] border-[#E6B85C]/70 bg-[#FFFDFB]'
+                  : isBubbleLive
+                    ? 'left-[22px] sm:left-[28px] right-auto border-r-[1.5px] border-b-[1.5px] border-[rgba(230,184,92,0.72)] bg-[#FFFDF8]'
+                    : 'left-[22px] sm:left-[28px] right-auto border-r-[1.2px] border-b-[1.2px] border-[rgba(217,75,125,0.24)] bg-[#FFFDFB]'
               }`}
             />
           </button>
@@ -2578,10 +2798,28 @@ export function ModinoPet({
           onPopStar={handlePopCatchStar}
         />
 
+        {/* Animated Snack Arcing Straight into Modino's Mouth (350ms) */}
+        {flyingSnack && (
+          <span
+            key={`snack-${flyingSnack.id}`}
+            data-testid="modino-flying-snack"
+            aria-hidden="true"
+            className="animate-modino-snack-arc pointer-events-none absolute left-1/2 top-[58%] z-[35] -ml-3 -mt-3 select-none text-[24px] leading-none drop-shadow-sm"
+            style={
+              {
+                '--snack-sx': `${flyingSnack.startX}px`,
+                '--snack-sy': `${flyingSnack.startY}px`,
+              } as CSSProperties
+            }
+          >
+            {flyingSnack.emoji}
+          </span>
+        )}
+
         <button
           ref={avatarBtnRef}
           type="button"
-          data-testid="modino-avatar-btn"
+          data-testid={isPreMidnight ? 'modino-pre-midnight-avatar-btn' : 'modino-avatar-btn'}
           onClick={handlePetClick}
           onPointerDown={handleAvatarPointerDown}
           onPointerMove={handleAvatarPointerMove}
@@ -2592,62 +2830,68 @@ export function ModinoPet({
             isDragging ? 'cursor-grabbing' : 'cursor-grab'
           }`}
           style={{
-            width: 'clamp(58px, 10.5vmin, 100px)',
-            height: 'clamp(58px, 10.5vmin, 100px)',
+            width: isPreMidnight ? 'clamp(96px, 16vmin, 144px)' : 'clamp(58px, 10.5vmin, 100px)',
+            height: isPreMidnight ? 'clamp(96px, 16vmin, 144px)' : 'clamp(58px, 10.5vmin, 100px)',
             touchAction: 'none',
           }}
         >
-          <ModinoOuterRings
-            isCharging={sensors.isCharging}
-            isHugCharging={isHugCharging}
-            showSelfieFlash={showSelfieFlash}
-          />
+          {/* LAYER 2: Middle Scale / Squash & Smoothed Drag-Tilt Layer */}
           <span
-            key={
-              isBubbleLive && activeLiveMood
-                ? `live-${liveAnimKey}`
-                : poseOverride === 'dragged'
-                  ? 'pose-dragged'
-                  : `pose-${poseOverride}-${poseAnimKey}`
-            }
-            className={`pointer-events-none block h-full w-full ${
-              isBubbleLive && activeLiveMood ? LIVE_MOOD_ANIM_CLASS[activeLiveMood] : ''
-            }`}
+            data-testid="modino-scale-tilt-layer"
+            data-transform-layer="scale-tilt"
+            className="modino-layer-scale-tilt pointer-events-none relative block h-full w-full"
+            style={scaleTiltLayerStyle}
           >
-            <ModinoAvatarSvg
-              mood={mood}
-              tapRippleKey={tapRippleKey}
-              paused={!isActive}
-              blushLevel={blushLevel}
-              poseOverride={poseOverride}
-              eyeOffset={sensors.eyeOffset}
-              specialEyes={specialEyes}
-              earTwitch={earTwitch}
-              soundBounceLevel={sensors.soundBounceLevel}
-              isMusicBouncing={sensors.isMusicPlaying && mood === 'idle'}
-              isPurring={isPurring}
-              isDizzyWobble={isDizzyWobble || isDizzySpinning}
-              isBackflipping={isBackflipping}
-              isChomping={isChomping}
-              isBalloonRide={isBalloonRide}
-              hideDefaultBow={hideDefaultBow}
-              accessoriesNode={
-                <ModinoSvgAccessories
-                  headgear={activeHeadgear}
-                  showHeadphones={sensors.isMusicPlaying}
-                  broadcastAct={broadcastAct}
-                  isBalloonRide={isBalloonRide}
-                  isTapliCheer={isTapliCheer}
-                />
-              }
+            <ModinoOuterRings
+              isCharging={sensors.isCharging}
+              isHugCharging={isHugCharging}
+              showSelfieFlash={showSelfieFlash}
             />
+            {/* LAYER 3: Inner Keyframe Animation Layer (Zero inline transform, transition: none for clean 360deg -> 0deg reset) */}
+            <span
+              key={isBubbleLive && activeLiveMood ? `live-${liveAnimKey}` : 'modino-anim-stable'}
+              data-testid="modino-anim-layer"
+              data-transform-layer="animation"
+              data-anim-class={innerAnimClass || 'idle'}
+              data-pose-seq={poseAnimKey}
+              onAnimationEnd={handleInnerAnimationEnd}
+              className={`modino-layer-anim pointer-events-none block h-full w-full ${innerAnimClass}`}
+            >
+              <ModinoAvatarSvg
+                mood={mood}
+                tapRippleKey={tapRippleKey}
+                paused={!isActive}
+                blushLevel={blushLevel}
+                poseOverride={poseOverride}
+                eyeOffset={sensors.eyeOffset}
+                specialEyes={specialEyes}
+                earTwitch={earTwitch}
+                soundBounceLevel={sensors.soundBounceLevel}
+                isMusicBouncing={sensors.isMusicPlaying && mood === 'idle'}
+                isPurring={isPurring}
+                isDizzyWobble={isDizzyWobble || isDizzySpinning}
+                isBackflipping={isBackflipping}
+                isChomping={isChomping}
+                isBalloonRide={isBalloonRide}
+                hideDefaultBow={hideDefaultBow}
+                accessoriesNode={
+                  <ModinoSvgAccessories
+                    headgear={activeHeadgear}
+                    showHeadphones={sensors.isMusicPlaying}
+                    broadcastAct={broadcastAct}
+                    isBalloonRide={isBalloonRide}
+                    isTapliCheer={isTapliCheer}
+                  />
+                }
+              />
+            </span>
           </span>
         </button>
       </div>
 
       {/* Layer 9: Compact Modino Name Label + Collapsible ✨ Mini-Menu + Clean Edge-Tuck Control */}
       <div
-        className={`-mt-2 flex items-center justify-center gap-1 self-center transition-opacity duration-200 ${
+        className={`${isPreMidnight ? 'mt-1.5' : '-mt-2'} flex items-center justify-center gap-1.5 self-center transition-opacity duration-200 ${
           hasEntered ? 'pointer-events-auto' : 'pointer-events-none'
         } ${isDragging || isFlinging ? 'opacity-45' : 'opacity-100'}`}
       >
@@ -2679,20 +2923,27 @@ export function ModinoPet({
           onToggleMicBounce={() => {
             void sensors.toggleMicBounce();
           }}
+          hideBalloonRide={isPreMidnight}
+          panelAlign={isPreMidnight ? 'center' : 'left'}
         />
 
-        <button
-          type="button"
-          data-testid="modino-tuck-btn"
-          onClick={handleTuck}
-          aria-label="Hide Modino to left edge"
-          title="Hide Modino"
-          className="-ml-1 group flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full cursor-pointer focus-visible:outline-2 focus-visible:outline-[#D94B7D]"
-        >
-          <span className="flex h-[20px] w-[20px] sm:h-[24px] sm:w-[24px] items-center justify-center rounded-full border border-[rgba(217,75,125,0.22)] bg-[rgba(255,253,250,0.95)] text-[#7A4A63] shadow-xs transition-colors group-hover:border-[#D94B7D] group-hover:text-[#3A1233] group-active:scale-95">
-            <X className="h-2.5 w-2.5 sm:h-3 sm:w-3" aria-hidden="true" />
-          </span>
-        </button>
+        {!isPreMidnight && (
+          <button
+            type="button"
+            data-testid="modino-tuck-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleTuck();
+            }}
+            aria-label="Hide Modino to left edge"
+            title="Hide Modino"
+            className="-ml-1 group flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full cursor-pointer focus-visible:outline-2 focus-visible:outline-[#D94B7D]"
+          >
+            <span className="flex h-[20px] w-[20px] sm:h-[24px] sm:w-[24px] items-center justify-center rounded-full border border-[rgba(217,75,125,0.22)] bg-[rgba(255,253,250,0.95)] text-[#7A4A63] shadow-xs transition-colors group-hover:border-[#D94B7D] group-hover:text-[#3A1233] group-active:scale-95">
+              <X className="h-2.5 w-2.5 sm:h-3 sm:w-3" aria-hidden="true" />
+            </span>
+          </button>
+        )}
       </div>
     </div>
   );

@@ -110,8 +110,11 @@ export function DeveloperVoiceNoteSection() {
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
+  const isUploadingRef = useRef(false);
+  const recentProtectedNoteIdsRef = useRef<Map<string, number>>(new Map());
 
   useEffect(() => {
+    isUploadingRef.current = phase === 'uploading';
     const isBusy = phase === 'recording' || phase === 'paused' || phase === 'uploading';
     setPwaUpdateBusy('voice_note_recording', isBusy);
     return () => {
@@ -120,7 +123,8 @@ export function DeveloperVoiceNoteSection() {
   }, [phase]);
 
   // Real-time two-way sync: when Admin deletes a voice note in ?insights=9876,
-  // immediately prune it from sentHistory & localStorage (protecting offline outbox items).
+  // immediately prune it from sentHistory & localStorage while protecting offline outbox
+  // items and in-flight / just-submitted voice notes (8s clock-skew & write-settlement guard).
   useEffect(() => {
     let active = true;
 
@@ -129,13 +133,23 @@ export function DeveloperVoiceNoteSection() {
       clearedBeforeMs: number,
     ) => {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (isUploadingRef.current) return;
 
-      const pendingOfflineIds = new Set<string>();
+      const protectedIds = new Set<string>();
+      const now = Date.now();
+      for (const [noteId, expiresAt] of recentProtectedNoteIdsRef.current.entries()) {
+        if (expiresAt > now) {
+          protectedIds.add(noteId);
+        } else {
+          recentProtectedNoteIdsRef.current.delete(noteId);
+        }
+      }
+
       try {
         const queued = await listPendingOfflineWrites();
         for (const item of queued) {
           if (item.kind === 'voice_note' && item.payload?.noteId) {
-            pendingOfflineIds.add(item.payload.noteId);
+            protectedIds.add(item.payload.noteId);
           }
         }
       } catch {
@@ -147,7 +161,7 @@ export function DeveloperVoiceNoteSection() {
       const { nextReceipts, removedNoteIds, changed } = reconcileLocalSentVoiceNotes(
         currentReceipts,
         { deletedNoteIds, clearedBeforeMs },
-        pendingOfflineIds,
+        protectedIds,
       );
 
       if (changed) {
@@ -166,7 +180,7 @@ export function DeveloperVoiceNoteSection() {
     };
 
     const unsubSync = subscribeToVoiceNoteSync((syncState) => {
-      if (!active) return;
+      if (!active || syncState.fromCache) return;
       void applyReconciliation(syncState.deletedNoteIds, syncState.clearedBeforeMs);
     });
 
@@ -576,6 +590,8 @@ export function DeveloperVoiceNoteSection() {
       chunkCount: number,
       queuedOffline: boolean,
     ) => {
+      // Protect freshly submitted voice note from stale deletion tombstones / slight clock skew
+      recentProtectedNoteIdsRef.current.set(receipt.noteId, Date.now() + 8000);
       const updatedHistory = appendLocalSentVoiceNote(receipt);
       setSentHistory(updatedHistory);
       setDeliveredReceipt(receipt);

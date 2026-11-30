@@ -333,6 +333,7 @@ export function subscribeToVaultClaimTimer(
         ref,
         (snap) => {
           if (!active) return;
+          if (snap.metadata?.hasPendingWrites) return;
           const fromCache = Boolean(snap.metadata?.fromCache);
           if (!snap.exists()) {
             onUpdate(null, false, { fromCache });

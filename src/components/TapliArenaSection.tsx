@@ -29,6 +29,7 @@ import {
   resolveTapliDirection,
 } from '../utils/tapliArenaCore';
 import {
+  TAPLI_LOCAL_TAP_GUARD_MS,
   connectLiveTapliCounter,
   type LiveTapliCounterHandle,
   type TapliCounterSnapshot,
@@ -82,6 +83,9 @@ export function TapliArenaSection() {
     displayedGlobalCount: 0,
     hasSynced: false,
     offlineFallback: false,
+    isFlushing: false,
+    lastLocalTapAtMs: 0,
+    lastServerSyncKind: 'initial',
   });
 
   const counterHandleRef = useRef<LiveTapliCounterHandle | null>(null);
@@ -100,6 +104,7 @@ export function TapliArenaSection() {
   const dialogueRef = useRef(TAPLI_DEFAULT_IDLE_LINE);
   const comboCountRef = useRef(0);
   const lastTapMsRef = useRef<number | null>(null);
+  const lastLocalTapWallMsRef = useRef<number>(0);
   const lastHapticMsRef = useRef<number>(-Infinity);
   const fxCursorRef = useRef(0);
 
@@ -158,29 +163,42 @@ export function TapliArenaSection() {
         return;
       }
 
-      // Live remote admin sync (Reset Taplis to 0 or Set Exact Count)
-      if (snapshot.serverCount === 0 && prevServer > 0) {
-        sessionTaplisRef.current = 0;
-        comboCountRef.current = 0;
-        lastTapMsRef.current = null;
-        dialogueRef.current = TAPLI_DEFAULT_IDLE_LINE;
-        setSessionTaplis(0);
-        setComboLabel(null);
-        setIsOverdrive(false);
-        setUnlockToast(null);
-        setDialogue(TAPLI_DEFAULT_IDLE_LINE);
-        animateGlobalCountPop();
-      } else if (snapshot.serverCount < sessionTaplisRef.current) {
-        // Admin lowered exact count below current session progress -> align stage immediately
-        sessionTaplisRef.current = snapshot.serverCount;
-        setSessionTaplis(snapshot.serverCount);
-        animateGlobalCountPop();
-      } else if (
-        snapshot.serverCount > prevServer &&
+      const isQueueCompletelyIdle =
         snapshot.pendingDelta === 0 &&
-        snapshot.inFlightDelta === 0
+        snapshot.inFlightDelta === 0 &&
+        !snapshot.isFlushing &&
+        Date.now() - lastLocalTapWallMsRef.current >= TAPLI_LOCAL_TAP_GUARD_MS;
+
+      // Strict One-Way-Up User Guard: NEVER roll sessionTaplis backward while tapping,
+      // while batches are pending/in-flight, or inside the 2s local tap guard window!
+      if (!isQueueCompletelyIdle) {
+        return;
+      }
+
+      // Authoritative Admin-only downward override (Reset Taplis to 0 or Set Exact Count)
+      if (snapshot.lastServerSyncKind === 'admin_override') {
+        if (snapshot.serverCount === 0 && prevServer > 0) {
+          sessionTaplisRef.current = 0;
+          comboCountRef.current = 0;
+          lastTapMsRef.current = null;
+          dialogueRef.current = TAPLI_DEFAULT_IDLE_LINE;
+          setSessionTaplis(0);
+          setComboLabel(null);
+          setIsOverdrive(false);
+          setUnlockToast(null);
+          setDialogue(TAPLI_DEFAULT_IDLE_LINE);
+          animateGlobalCountPop();
+        } else if (snapshot.serverCount < sessionTaplisRef.current) {
+          sessionTaplisRef.current = snapshot.serverCount;
+          setSessionTaplis(snapshot.serverCount);
+          animateGlobalCountPop();
+        }
+      } else if (
+        snapshot.lastServerSyncKind === 'remote_up' &&
+        snapshot.serverCount > prevServer &&
+        snapshot.serverCount > sessionTaplisRef.current
       ) {
-        // Admin raised exact count remotely while user wasn't tapping -> upgrade stage live
+        // Admin raised exact count remotely while user was idle -> upgrade stage live
         sessionTaplisRef.current = snapshot.serverCount;
         setSessionTaplis(snapshot.serverCount);
         animateGlobalCountPop();
@@ -206,6 +224,7 @@ export function TapliArenaSection() {
 
   const triggerTapli = useCallback(
     (clientX?: number, clientY?: number) => {
+      lastLocalTapWallMsRef.current = Date.now();
       const nowMs =
         typeof performance !== 'undefined' && typeof performance.now === 'function'
           ? performance.now()
