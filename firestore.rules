@@ -339,9 +339,45 @@ service cloud.firestore {
         && data.expiresAtMs <= data.sentAtMs + 600000;
     }
 
+    function isValidVaultClaimTimerPublicCreate(data) {
+      return data.keys().hasAll(['claimStartedAtMs', 'unlockAtMs', 'updatedAt', 'updatedAtMs'])
+        && data.keys().hasOnly(['claimStartedAtMs', 'unlockAtMs', 'updatedAt', 'updatedAtMs'])
+        && data.claimStartedAtMs is int
+        && data.claimStartedAtMs > 1700000000000
+        && data.claimStartedAtMs < 4102444800000
+        && data.unlockAtMs is int
+        && data.unlockAtMs == data.claimStartedAtMs + 360000000
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time
+        && data.updatedAtMs is int
+        && data.updatedAtMs > 1700000000000
+        && data.updatedAtMs < 4102444800000;
+    }
+
+    function isValidVaultClaimTimerOwnerWrite(data) {
+      return data.keys().hasAll(['claimStartedAtMs', 'unlockAtMs', 'updatedAt', 'updatedAtMs'])
+        && data.keys().hasOnly(['claimStartedAtMs', 'unlockAtMs', 'updatedAt', 'updatedAtMs'])
+        && data.claimStartedAtMs is int
+        && data.claimStartedAtMs > 1700000000000
+        && data.claimStartedAtMs < 4102444800000
+        && data.unlockAtMs is int
+        && data.unlockAtMs >= data.claimStartedAtMs
+        && data.unlockAtMs <= data.claimStartedAtMs + 360000000
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time
+        && data.updatedAtMs is int
+        && data.updatedAtMs > 1700000000000
+        && data.updatedAtMs < 4102444800000;
+    }
+
     match /site_config/{docId} {
       allow get: if isValidId(docId)
-        && (docId == 'gift_vault' || docId == 'tapli_counter' || docId == 'live_broadcast');
+        && (
+          docId == 'gift_vault'
+          || docId == 'tapli_counter'
+          || docId == 'live_broadcast'
+          || docId == 'vault_claim_timer'
+        );
       allow list: if false;
       allow create: if isValidId(docId)
         && (
@@ -354,6 +390,13 @@ service cloud.firestore {
             )
           )
           || (docId == 'live_broadcast' && isOwner() && isValidLiveBroadcast(incoming()))
+          || (
+            docId == 'vault_claim_timer'
+            && (
+              isValidVaultClaimTimerPublicCreate(incoming())
+              || (isOwner() && isValidVaultClaimTimerOwnerWrite(incoming()))
+            )
+          )
         );
       allow update: if isValidId(docId)
         && (
@@ -384,8 +427,18 @@ service cloud.firestore {
               'sentAt', 'sentAtMs', 'expiresAtMs'
             ])
           )
+          || (
+            docId == 'vault_claim_timer'
+            && isOwner()
+            && isValidVaultClaimTimerOwnerWrite(incoming())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'claimStartedAtMs', 'unlockAtMs', 'updatedAt', 'updatedAtMs'
+            ])
+          )
         );
-      allow delete: if isValidId(docId) && docId == 'live_broadcast' && isOwner();
+      allow delete: if isValidId(docId)
+        && (docId == 'live_broadcast' || docId == 'vault_claim_timer')
+        && isOwner();
     }
 
     // =========================================================================

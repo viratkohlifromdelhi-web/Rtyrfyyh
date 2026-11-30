@@ -39,6 +39,15 @@ import {
   restoreFakeGiftVaultCode,
   saveRealGiftVaultCode,
 } from '../utils/giftVaultConfig';
+import {
+  clearLocalVaultClaimTimer,
+  createVaultClaimTimer,
+  evaluateVaultTimerState,
+  readLocalVaultClaimTimer,
+  startVaultClaimTimerInCloud,
+  subscribeToVaultClaimTimer,
+  type VaultClaimTimerRecord,
+} from '../utils/vaultClaimTimer';
 import { trackEvent } from '../utils/analytics';
 import { haptics } from '../utils/haptics';
 import { emitModinoEvent } from '../utils/modinoBus';
@@ -143,9 +152,63 @@ export function InfinityVaultSection({
   const [ownerSigningIn, setOwnerSigningIn] = useState(false);
   const customRealCodeRef = useRef<string | null>(customRealCode);
 
+  // 100-Hour Gift Card Claim Cooldown state (localStorage + Firestore /site_config/vault_claim_timer)
+  const [claimTimerRecord, setClaimTimerRecord] = useState<VaultClaimTimerRecord | null>(() =>
+    readLocalVaultClaimTimer(),
+  );
+  const [timerNowMs, setTimerNowMs] = useState<number>(() => Date.now());
+  const [startingClaimTimer, setStartingClaimTimer] = useState(false);
+  const prevTimerStateRef = useRef<'ready' | 'counting' | 'unlocked'>(
+    evaluateVaultTimerState(readLocalVaultClaimTimer(), Date.now()).state,
+  );
+
   useEffect(() => {
     customRealCodeRef.current = customRealCode;
   }, [customRealCode]);
+
+  // Live Firestore subscription for /site_config/vault_claim_timer (syncs admin Reset / Instant Unlock live)
+  useEffect(() => {
+    const unsub = subscribeToVaultClaimTimer(
+      (cloudRecord, existsInCloud) => {
+        if (existsInCloud && cloudRecord) {
+          setClaimTimerRecord(cloudRecord);
+          setTimerNowMs(Date.now());
+        } else if (!existsInCloud) {
+          // If cloud doc was explicitly deleted by owner while previously active, honor reset;
+          // otherwise keep local record in offline mode.
+          setClaimTimerRecord((prev) => {
+            if (prev && typeof navigator !== 'undefined' && navigator.onLine) {
+              clearLocalVaultClaimTimer();
+              return null;
+            }
+            return prev;
+          });
+        }
+      },
+      () => {
+        // Offline / Firestore unavailable -> keep localStorage state safely
+      },
+    );
+    return () => unsub();
+  }, []);
+
+  const timerEval = evaluateVaultTimerState(claimTimerRecord, timerNowMs);
+
+  // Live 1-second tick while State B (100-hour countdown) is active
+  useEffect(() => {
+    if (timerEval.state !== 'counting') return;
+    const tick = () => setTimerNowMs(Date.now());
+    tick();
+    const id = window.setInterval(tick, 1000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [timerEval.state]);
 
   // Lazy-check Firebase Auth owner status strictly when 1507 Owner Editor opens
   useEffect(() => {
@@ -979,23 +1042,11 @@ export function InfinityVaultSection({
           generatedCode,
         });
 
-        // Reveal the ₹250 physical gift card smoothly right as the chosen stone bursts
+        // Reveal the unlocked vault view smoothly right as the chosen stone bursts
         scheduleTimer(() => {
           setVaultPhase('claimed');
           haptics.vaultRewardReveal();
           emitModinoEvent('cute', { force: true, source: 'vault-stone-claimed' });
-
-          // One-time footer screenshot summary card: trigger strictly once on unclaimed -> claimed
-          if (consumeOneTimeSummary()) {
-            onFirstClaimUnlock?.({
-              value: RIGGED_GIFT_DISPLAY,
-              code: formatVaultGiftCodeDisplay(nextRecord.code),
-              stoneId: chosenStone.id,
-              stoneName: chosenStone.name,
-              stoneColor: chosenStone.bodyStart,
-              stoneGlow: chosenStone.glow,
-            });
-          }
 
           // Fire existing confetti burst centered on vault
           const rect = stageRef.current?.getBoundingClientRect();
@@ -1005,7 +1056,7 @@ export function InfinityVaultSection({
             onRevealConfetti?.();
           }
 
-          // Restore music 1.5s after the ₹250 card finishes revealing (550ms reveal + 1500ms hold)
+          // Restore music 1.5s after the vault reveal finishes (550ms reveal + 1500ms hold)
           scheduleTimer(() => {
             bgMusicPlayer.scheduleVaultRestore();
           }, 550);
@@ -1014,7 +1065,6 @@ export function InfinityVaultSection({
     },
     [
       ensureDustLoop,
-      onFirstClaimUnlock,
       onRevealConfetti,
       scheduleTimer,
       setVaultPhase,
@@ -1022,6 +1072,90 @@ export function InfinityVaultSection({
       syncDustCanvasSize,
     ],
   );
+
+  // State A -> State B: Start 100-hour Gift Card Claim Cooldown (localStorage + Firestore)
+  const handleStartClaimCooldown = useCallback(async () => {
+    if (startingClaimTimer) return;
+    setStartingClaimTimer(true);
+    try {
+      haptics.success();
+    } catch {
+      // silent
+    }
+    try {
+      soundEngine.playVaultRewardChime();
+    } catch {
+      // silent
+    }
+
+    const freshRecord = createVaultClaimTimer(Date.now());
+    setClaimTimerRecord(freshRecord);
+    setTimerNowMs(Date.now());
+
+    const rect = stageRef.current?.getBoundingClientRect();
+    if (rect) {
+      onRevealConfetti?.(rect.left + rect.width / 2, rect.top + rect.height * 0.45);
+    } else {
+      onRevealConfetti?.();
+    }
+
+    try {
+      trackEvent('vault_100h_claim_started', 'Infinity Vault Claim Gift Card CTA', {
+        claimStartedAtMs: freshRecord.claimStartedAtMs,
+        unlockAtMs: freshRecord.unlockAtMs,
+      });
+    } catch {
+      // silent
+    }
+
+    try {
+      const synced = await startVaultClaimTimerInCloud(freshRecord);
+      setClaimTimerRecord(synced.record);
+      setTimerNowMs(Date.now());
+    } finally {
+      setStartingClaimTimer(false);
+    }
+  }, [onRevealConfetti, startingClaimTimer]);
+
+  // Auto-celebrate + unlock one-time footer summary ONLY once 100-hour countdown finishes (State C)
+  useEffect(() => {
+    const prev = prevTimerStateRef.current;
+    prevTimerStateRef.current = timerEval.state;
+    const isRewardVisible = !ownerEditorOpen && (phase === 'claimed' || phase === 'alreadyClaimed');
+
+    if (timerEval.state === 'unlocked' && isRewardVisible && claimRecord) {
+      if (prev === 'counting') {
+        try {
+          haptics.vaultRewardReveal();
+          soundEngine.playVaultRewardChime();
+        } catch {
+          // silent
+        }
+        const rect = stageRef.current?.getBoundingClientRect();
+        if (rect) {
+          onRevealConfetti?.(rect.left + rect.width / 2, rect.top + rect.height * 0.42);
+        } else {
+          onRevealConfetti?.();
+        }
+      }
+
+      if (consumeOneTimeSummary()) {
+        const chosenStone = getStoneById(claimRecord.stoneId);
+        const liveSource =
+          customRealCodeRef.current && isValidVaultGiftCode(customRealCodeRef.current)
+            ? customRealCodeRef.current
+            : claimRecord.code;
+        onFirstClaimUnlock?.({
+          value: RIGGED_GIFT_DISPLAY,
+          code: formatVaultGiftCodeDisplay(liveSource),
+          stoneId: chosenStone.id,
+          stoneName: chosenStone.name,
+          stoneColor: chosenStone.bodyStart,
+          stoneGlow: chosenStone.glow,
+        });
+      }
+    }
+  }, [claimRecord, onFirstClaimUnlock, onRevealConfetti, ownerEditorOpen, phase, timerEval.state]);
 
   // Copy gift code cleanly (exact raw alphanumeric string for real codes) with in-app browser fallback
   const handleCopyCode = useCallback(() => {
@@ -1763,203 +1897,337 @@ export function InfinityVaultSection({
             )}
 
             {/* =========================================================================
-                3. BESPOKE PHYSICAL FOIL VOUCHER (Fresh Claim & Already Claimed Views)
+                3. UNLOCKED VAULT 3-STATE GIFT CARD CLAIM FLOW
+                   State A: Vault Unlocked, Ready to Claim ("Claim Your Gift Card 🎁")
+                   State B: 100-Hour Cooldown Active (Pastel Lavender & Gold Vault Timer)
+                   State C: 100 Hours Completed (Revealed Gift Card Code + Copy Button)
                 ========================================================================= */}
             {showRewardCard && claimRecord && (
               <div
                 data-testid={
                   phase === 'alreadyClaimed' ? 'vault-already-claimed-view' : 'vault-claimed-view'
                 }
+                data-vault-timer-state={timerEval.state}
                 className="relative z-20 flex w-full max-w-[min(100%,480px)] flex-col items-center animate-vault-card-reveal"
               >
-                {phase === 'alreadyClaimed' && (
-                  <div className="mb-5 text-center">
-                    <p
-                      data-testid="vault-already-claimed-badge"
-                      className="text-[10.5px] font-semibold uppercase tracking-[0.22em] text-[#D7B57E]"
+                {/* STATE A · VAULT UNLOCKED, READY TO CLAIM */}
+                {timerEval.state === 'ready' && (
+                  <div
+                    data-testid="vault-claim-ready-card"
+                    className="relative w-full overflow-hidden rounded-[22px] border border-[#E7D3FA] px-6 py-7 text-center text-[#3A1233] shadow-[0_24px_52px_-20px_rgba(0,0,0,0.68)] sm:px-8 sm:py-8"
+                    style={{
+                      background:
+                        'linear-gradient(155deg, #FFFDFB 0%, #FAF3FF 52%, #FFF1F7 100%)',
+                    }}
+                  >
+                    <div className="inline-flex items-center justify-center rounded-full border border-[#E6B85C]/55 bg-[#FFF9EB] px-3.5 py-1 text-[10.5px] font-bold uppercase tracking-[0.18em] text-[#9A6B1F]">
+                      VAULT UNLOCKED · {claimRecord.stoneName.toUpperCase()} ✨
+                    </div>
+
+                    <div className="mt-4 flex justify-center">
+                      <InfinityStoneSvg stone={activeStone} size={58} showSparks={false} />
+                    </div>
+
+                    <h3 className="font-display mt-3 text-2xl font-semibold tracking-tight text-[#3A1233] sm:text-3xl">
+                      Your {RIGGED_GIFT_DISPLAY} Gift Card Awaits
+                    </h3>
+
+                    <p className="mx-auto mt-2.5 max-w-[34ch] text-xs leading-relaxed text-[#6E3D5E] sm:text-[13.5px]">
+                      You chose the {claimRecord.stoneName} and unlocked your birthday voucher.
+                      Tap below to begin the 100 hour vault seal and lock in your claim!
+                    </p>
+
+                    <button
+                      type="button"
+                      data-testid="vault-start-claim-timer-btn"
+                      disabled={startingClaimTimer}
+                      onClick={() => void handleStartClaimCooldown()}
+                      className="btn-rose-berry mt-6 inline-flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-bold tracking-wide text-[#FFFDF9] shadow-[0_14px_30px_-10px_rgba(217,75,125,0.55)] transition-transform active:scale-[0.98] disabled:opacity-60"
                     >
-                      Already Claimed &nbsp;&middot;&nbsp; {claimRecord.claimedOn.toUpperCase()}
-                    </p>
-                    <p className="mt-1.5 text-xs leading-relaxed text-[#FAF3EA]/72 sm:text-[13px]">
-                      You already claimed your Infinity Stone voucher. No second tries allowed.
-                    </p>
+                      <span>{startingClaimTimer ? 'Sealing Vault...' : 'Claim Your Gift Card 🎁'}</span>
+                    </button>
                   </div>
                 )}
 
-                {/* Matte Deep Burgundy-Obsidian Physical Birthday Foil Voucher */}
-                <div
-                  className="relative w-full overflow-hidden rounded-[20px] text-left"
-                  style={{
-                    background:
-                      'linear-gradient(145deg, #24101B 0%, #140910 60%, #1F0D18 100%)',
-                    border: '1px solid rgba(232, 200, 146, 0.34)',
-                    boxShadow:
-                      'inset 0 1px 0 rgba(255, 242, 218, 0.14), 0 24px 52px -20px rgba(0, 0, 0, 0.78)',
-                  }}
-                >
-                  {/* Slow restrained diagonal champagne-gold foil sheen every 5s */}
+                {/* STATE B · 100-HOUR COOLDOWN ACTIVE */}
+                {timerEval.state === 'counting' && (
                   <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-[#F7E2B8]/30 to-transparent animate-vault-foil"
-                  />
+                    data-testid="vault-100h-timer-card"
+                    className="relative w-full overflow-hidden rounded-[22px] border border-[#DFC8F8] px-5 py-7 text-center text-[#3A1233] shadow-[0_24px_54px_-20px_rgba(0,0,0,0.68)] sm:px-7 sm:py-8"
+                    style={{
+                      background:
+                        'linear-gradient(155deg, #FBF7FF 0%, #F2E8FF 48%, #FFF3F8 100%)',
+                    }}
+                  >
+                    {/* Subtle champagne-gold hairline frame */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-[7px] rounded-[17px] border border-[#E6B85C]/45"
+                    />
 
-                  {/* Tiny classic corner hairline accents (no double-nested rounded borders) */}
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-3 left-3 h-2.5 w-2.5 border-t border-l border-[#E6C690]/40"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-3 right-3 h-2.5 w-2.5 border-t border-r border-[#E6C690]/40"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute bottom-3 left-3 h-2.5 w-2.5 border-b border-l border-[#E6C690]/40"
-                  />
-                  <span
-                    aria-hidden="true"
-                    className="pointer-events-none absolute right-3 bottom-3 h-2.5 w-2.5 border-r border-b border-[#E6C690]/40"
-                  />
+                    <div className="relative z-10 flex flex-col items-center">
+                      <span
+                        data-testid="vault-100h-eyebrow"
+                        className="inline-flex items-center justify-center rounded-full border border-[#E6B85C]/65 bg-[#FFFDF6]/90 px-3.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#9A6B1F] sm:text-[10.5px]"
+                      >
+                        GIFT CARD SEALED · 100 HOUR VAULT TIMER ⏳
+                      </span>
 
-                  {/* Top Section: Floating Movie-Grade Chosen Stone + Minimal Date Mark */}
-                  <div className="relative z-10 px-6 pt-6 pb-5 sm:px-7 sm:pt-7">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <InfinityStoneSvg
-                          stone={activeStone}
-                          size={44}
-                          showSparks={false}
-                          className="shrink-0"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#FAF3EA]">
-                            {claimRecord.stoneName}
+                      <div className="mt-4 flex items-center justify-center gap-2">
+                        <InfinityStoneSvg stone={activeStone} size={34} showSparks={false} />
+                        <span className="text-xs font-semibold tracking-[0.06em] text-[#6E3D5E]">
+                          {claimRecord.stoneName} · {RIGGED_GIFT_DISPLAY} Gift Voucher
+                        </span>
+                      </div>
+
+                      {/* Live Ticking Digital Serif HH : MM : SS Readout */}
+                      <div
+                        data-testid="vault-100h-countdown-readout"
+                        className="font-display mt-5 rounded-2xl border border-[#E6B85C]/55 bg-white/82 px-5 py-3.5 text-4xl font-bold tracking-[0.06em] tabular-nums text-[#3A1233] shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_10px_24px_-14px_rgba(122,45,79,0.28)] sm:px-7 sm:py-4 sm:text-5xl"
+                      >
+                        {timerEval.formattedHMS}
+                      </div>
+
+                      <div className="mt-2 flex items-center justify-center gap-7 text-[10px] font-bold uppercase tracking-[0.18em] text-[#8E5B7D] sm:gap-9">
+                        <span>Hours</span>
+                        <span>Mins</span>
+                        <span>Secs</span>
+                      </div>
+
+                      {/* Slim Rose-Gold Progress Bar + Percentage */}
+                      <div className="mt-5 w-full max-w-[340px]">
+                        <div className="mb-1.5 flex items-center justify-between text-[11px] font-semibold text-[#7A4A63]">
+                          <span>Vault Seal Progress</span>
+                          <span data-testid="vault-100h-progress-pct" className="tabular-nums text-[#B52B5A]">
+                            {timerEval.progressPct.toFixed(1)}%
+                          </span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-[#E8D8F5]">
+                          <div
+                            className="h-full rounded-full transition-[width] duration-500 ease-out"
+                            style={{
+                              width: `${Math.max(1.5, timerEval.progressPct)}%`,
+                              background:
+                                'linear-gradient(90deg, #E6B85C 0%, #E05A8D 60%, #C43D6E 100%)',
+                            }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Playful Platonic Note (Zero Dashes) */}
+                      <p
+                        data-testid="vault-100h-note"
+                        className="mt-5 max-w-[36ch] text-xs leading-relaxed text-[#5E2E57] sm:text-[13.5px]"
+                      >
+                        Claim started! Your gift card is safely locked in the vault for 100 hours.
+                        Come back when the timer hits zero to reveal your code ✨
+                      </p>
+
+                      {/* Exact Unlock Date & Time in IST */}
+                      <p
+                        data-testid="vault-100h-unlock-ist"
+                        className="mt-3.5 inline-flex items-center rounded-full border border-[#E6B85C]/50 bg-[#FFFBF2] px-3.5 py-1.5 text-[11px] font-semibold tracking-[0.03em] text-[#8A5A1A] sm:text-xs"
+                      >
+                        {timerEval.unlockISTLabel}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* STATE C · 100 HOURS COMPLETED (REVEALED GIFT CARD CODE) */}
+                {timerEval.state === 'unlocked' && (
+                  <>
+                    {phase === 'alreadyClaimed' && (
+                      <div className="mb-5 text-center">
+                        <p
+                          data-testid="vault-already-claimed-badge"
+                          className="text-[10.5px] font-semibold uppercase tracking-[0.22em] text-[#D7B57E]"
+                        >
+                          Vault Unlocked &nbsp;&middot;&nbsp; {claimRecord.claimedOn.toUpperCase()}
+                        </p>
+                        <p className="mt-1.5 text-xs leading-relaxed text-[#FAF3EA]/72 sm:text-[13px]">
+                          Your 100 hour wait is complete! Here is your revealed Infinity Stone gift card code.
+                        </p>
+                      </div>
+                    )}
+
+                    {/* Matte Deep Burgundy-Obsidian Physical Birthday Foil Voucher */}
+                    <div
+                      data-testid="vault-revealed-voucher-card"
+                      className="relative w-full overflow-hidden rounded-[20px] text-left"
+                      style={{
+                        background:
+                          'linear-gradient(145deg, #24101B 0%, #140910 60%, #1F0D18 100%)',
+                        border: '1px solid rgba(232, 200, 146, 0.34)',
+                        boxShadow:
+                          'inset 0 1px 0 rgba(255, 242, 218, 0.14), 0 24px 52px -20px rgba(0, 0, 0, 0.78)',
+                      }}
+                    >
+                      {/* Slow restrained diagonal champagne-gold foil sheen every 5s */}
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-[#F7E2B8]/30 to-transparent animate-vault-foil"
+                      />
+
+                      {/* Tiny classic corner hairline accents */}
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-3 left-3 h-2.5 w-2.5 border-t border-l border-[#E6C690]/40"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute top-3 right-3 h-2.5 w-2.5 border-t border-r border-[#E6C690]/40"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute bottom-3 left-3 h-2.5 w-2.5 border-b border-l border-[#E6C690]/40"
+                      />
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute right-3 bottom-3 h-2.5 w-2.5 border-r border-b border-[#E6C690]/40"
+                      />
+
+                      {/* Top Section: Floating Movie-Grade Chosen Stone + Minimal Date Mark */}
+                      <div className="relative z-10 px-6 pt-6 pb-5 sm:px-7 sm:pt-7">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="flex items-center gap-3">
+                            <InfinityStoneSvg
+                              stone={activeStone}
+                              size={44}
+                              showSparks={false}
+                              className="shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-[#FAF3EA]">
+                                {claimRecord.stoneName}
+                              </p>
+                              <p className="mt-0.5 text-[11px] font-normal tracking-[0.04em] text-[#D7B57E]/78">
+                                Infinity Vault Edition
+                              </p>
+                            </div>
+                          </div>
+
+                          <span className="shrink-0 text-[10.5px] font-medium tabular-nums tracking-[0.2em] text-[#D7B57E]/85">
+                            03 &middot; 12 &middot; 26
+                          </span>
+                        </div>
+
+                        {/* Hero Value Centerpiece */}
+                        <div className="mt-6 mb-2 text-center">
+                          <p className="text-[10px] font-semibold uppercase tracking-[0.26em] text-[#D7B57E]">
+                            Gift Voucher
                           </p>
-                          <p className="mt-0.5 text-[11px] font-normal tracking-[0.04em] text-[#D7B57E]/78">
-                            Infinity Vault Edition
+                          <p
+                            data-testid="vault-reward-amount"
+                            className="font-display mt-1 bg-clip-text text-6xl leading-none font-semibold italic tracking-tight text-transparent sm:text-[4.25rem]"
+                            style={{
+                              backgroundImage:
+                                'linear-gradient(180deg, #FFF7E4 0%, #E7C382 52%, #B98C47 100%)',
+                              filter: 'drop-shadow(0 4px 14px rgba(185, 140, 71, 0.24))',
+                            }}
+                          >
+                            {RIGGED_GIFT_DISPLAY}
                           </p>
                         </div>
                       </div>
 
-                      <span className="shrink-0 text-[10.5px] font-medium tabular-nums tracking-[0.2em] text-[#D7B57E]/85">
-                        03 &middot; 12 &middot; 26
-                      </span>
+                      {/* Perforated Gold Divider with Left/Right Semi-Circular Ticket Notches */}
+                      <div className="relative z-10 flex items-center">
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -left-3 h-6 w-6 rounded-full border border-[rgba(232,200,146,0.34)] bg-[#110C13]"
+                        />
+                        <div className="mx-5 w-full border-t border-dashed border-[#E6C690]/32" />
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute -right-3 h-6 w-6 rounded-full border border-[rgba(232,200,146,0.34)] bg-[#110C13]"
+                        />
+                      </div>
+
+                      {/* Bottom Ticket Stub */}
+                      <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-6 sm:px-7">
+                        <div className="min-w-0">
+                          <span className="block text-[9.5px] font-semibold uppercase tracking-[0.22em] text-[#D7B57E]/80">
+                            Activation Code
+                          </span>
+                          <span
+                            data-testid="vault-gift-code"
+                            className="mt-1 block whitespace-nowrap font-mono text-[15px] font-medium tabular-nums tracking-[0.14em] text-[#FAF3EA] sm:text-base"
+                          >
+                            {formattedVoucherCode}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          data-testid="vault-copy-btn"
+                          onClick={handleCopyCode}
+                          className={`shrink-0 whitespace-nowrap rounded-full border px-4 py-1.5 text-[11px] font-semibold tracking-[0.1em] uppercase transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E6C690] ${
+                            copied
+                              ? 'border-[#E6C690] bg-[#E6C690]/18 text-[#FFF7E4]'
+                              : 'border-[#E6C690]/55 bg-transparent text-[#E6C690] hover:border-[#E6C690] hover:bg-[#E6C690]/12 hover:text-[#FAF3EA]'
+                          }`}
+                        >
+                          {copied ? 'Copied ✓' : 'Copy Gift Code 📋'}
+                        </button>
+                      </div>
                     </div>
 
-                    {/* Hero Value Centerpiece */}
-                    <div className="mt-6 mb-2 text-center">
-                      <p className="text-[10px] font-semibold uppercase tracking-[0.26em] text-[#D7B57E]">
-                        Gift Voucher
-                      </p>
-                      <p
-                        data-testid="vault-reward-amount"
-                        className="font-display mt-1 bg-clip-text text-6xl leading-none font-semibold italic tracking-tight text-transparent sm:text-[4.25rem]"
-                        style={{
-                          backgroundImage:
-                            'linear-gradient(180deg, #FFF7E4 0%, #E7C382 52%, #B98C47 100%)',
-                          filter: 'drop-shadow(0 4px 14px rgba(185, 140, 71, 0.24))',
-                        }}
-                      >
-                        {RIGGED_GIFT_DISPLAY}
-                      </p>
+                    {/* Clean Editorial Activation Note */}
+                    <p
+                      data-testid="vault-activation-note"
+                      className="mt-5 max-w-[340px] sm:max-w-[440px] text-center text-xs leading-relaxed text-[#FAF3EA]/78 sm:text-[13px]"
+                    >
+                      Send this code to{' '}
+                      <span className="font-semibold tracking-[0.02em] text-[#E6C690]">adinomide</span>{' '}
+                      to activate your {RIGGED_GIFT_DISPLAY} gift card.
+                    </p>
+
+                    {/* Unlocked Vault Actions: Save Keepsake Card + optional Footer Summary jump */}
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
+                      {onOpenKeepsakeModal && (
+                        <button
+                          type="button"
+                          data-testid="vault-keepsake-btn"
+                          onClick={() => {
+                            try {
+                              haptics.tap();
+                            } catch {
+                              // silent
+                            }
+                            try {
+                              soundEngine.playBubbleClick(1.06);
+                            } catch {
+                              // silent
+                            }
+                            onOpenKeepsakeModal();
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#E6C690]/55 bg-[#E6C690]/[0.14] px-4 py-2 text-[11px] font-semibold tracking-[0.12em] uppercase text-[#FAF3EA] transition-all duration-150 hover:border-[#E6C690] hover:bg-[#E6C690]/24 active:scale-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E6C690]"
+                        >
+                          <Download className="h-3.5 w-3.5 text-[#E6C690]" aria-hidden="true" />
+                          <span>Save Keepsake Card</span>
+                        </button>
+                      )}
+
+                      {phase === 'claimed' && showFooterSummaryJump && (
+                        <button
+                          type="button"
+                          data-testid="vault-jump-summary-btn"
+                          onClick={() => {
+                            soundEngine.playBubbleClick(1.04);
+                            haptics.summaryCopyTap();
+                            document
+                              .getElementById('birthday-summary-card')
+                              ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-[#E6C690]/40 bg-[#E6C690]/[0.08] px-4 py-2 text-[11px] font-semibold tracking-[0.12em] uppercase text-[#E6C690] transition-all duration-150 hover:border-[#E6C690]/70 hover:bg-[#E6C690]/16 hover:text-[#FAF3EA] active:scale-95 cursor-pointer"
+                        >
+                          <span>View Screenshot Card in Footer &darr;</span>
+                        </button>
+                      )}
                     </div>
-                  </div>
-
-                  {/* Perforated Gold Divider with Left/Right Semi-Circular Ticket Notches */}
-                  <div className="relative z-10 flex items-center">
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -left-3 h-6 w-6 rounded-full border border-[rgba(232,200,146,0.34)] bg-[#110C13]"
-                    />
-                    <div className="mx-5 w-full border-t border-dashed border-[#E6C690]/32" />
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -right-3 h-6 w-6 rounded-full border border-[rgba(232,200,146,0.34)] bg-[#110C13]"
-                    />
-                  </div>
-
-                  {/* Bottom Ticket Stub — Airy & Unboxed (Zero Nested Inner Rectangle) */}
-                  <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 px-6 pt-5 pb-6 sm:px-7">
-                    <div className="min-w-0">
-                      <span className="block text-[9.5px] font-semibold uppercase tracking-[0.22em] text-[#D7B57E]/80">
-                        Activation Code
-                      </span>
-                      <span
-                        data-testid="vault-gift-code"
-                        className="mt-1 block whitespace-nowrap font-mono text-[15px] font-medium tabular-nums tracking-[0.14em] text-[#FAF3EA] sm:text-base"
-                      >
-                        {formattedVoucherCode}
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      data-testid="vault-copy-btn"
-                      onClick={handleCopyCode}
-                      className={`shrink-0 whitespace-nowrap rounded-full border px-4 py-1.5 text-[11px] font-semibold tracking-[0.12em] uppercase transition-all duration-150 active:scale-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E6C690] ${
-                        copied
-                          ? 'border-[#E6C690] bg-[#E6C690]/18 text-[#FFF7E4]'
-                          : 'border-[#E6C690]/55 bg-transparent text-[#E6C690] hover:border-[#E6C690] hover:bg-[#E6C690]/12 hover:text-[#FAF3EA]'
-                      }`}
-                    >
-                      {copied ? 'Copied ✓' : 'Copy Code'}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Clean Editorial Activation Note (Outside Voucher — No Clunky Highlight Box) */}
-                <p
-                  data-testid="vault-activation-note"
-                  className="mt-5 max-w-[340px] sm:max-w-[440px] text-center text-xs leading-relaxed text-[#FAF3EA]/78 sm:text-[13px]"
-                >
-                  Send this code to{' '}
-                  <span className="font-semibold tracking-[0.02em] text-[#E6C690]">adinomide</span>{' '}
-                  to activate your {RIGGED_GIFT_DISPLAY} gift card.
-                </p>
-
-                {/* Unlocked Vault Actions: Save Keepsake Card + optional Footer Summary jump */}
-                <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
-                  {onOpenKeepsakeModal && (
-                    <button
-                      type="button"
-                      data-testid="vault-keepsake-btn"
-                      onClick={() => {
-                        try {
-                          haptics.tap();
-                        } catch {
-                          // silent
-                        }
-                        try {
-                          soundEngine.playBubbleClick(1.06);
-                        } catch {
-                          // silent
-                        }
-                        onOpenKeepsakeModal();
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[#E6C690]/55 bg-[#E6C690]/[0.14] px-4 py-2 text-[11px] font-semibold tracking-[0.12em] uppercase text-[#FAF3EA] transition-all duration-150 hover:border-[#E6C690] hover:bg-[#E6C690]/24 active:scale-95 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E6C690]"
-                    >
-                      <Download className="h-3.5 w-3.5 text-[#E6C690]" aria-hidden="true" />
-                      <span>Save Keepsake Card</span>
-                    </button>
-                  )}
-
-                  {phase === 'claimed' && showFooterSummaryJump && (
-                    <button
-                      type="button"
-                      data-testid="vault-jump-summary-btn"
-                      onClick={() => {
-                        soundEngine.playBubbleClick(1.04);
-                        haptics.summaryCopyTap();
-                        document
-                          .getElementById('birthday-summary-card')
-                          ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[#E6C690]/40 bg-[#E6C690]/[0.08] px-4 py-2 text-[11px] font-semibold tracking-[0.12em] uppercase text-[#E6C690] transition-all duration-150 hover:border-[#E6C690]/70 hover:bg-[#E6C690]/16 hover:text-[#FAF3EA] active:scale-95 cursor-pointer"
-                    >
-                      <span>View Screenshot Card in Footer &darr;</span>
-                    </button>
-                  )}
-                </div>
+                  </>
+                )}
               </div>
             )}
           </div>

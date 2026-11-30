@@ -287,6 +287,32 @@
         "updatedAtMs"
       ]
     },
+    "VaultClaimTimerConfig": {
+      "title": "VaultClaimTimerConfig",
+      "description": "100-hour Infinity Gift Vault claim cooldown timer stored at /site_config/vault_claim_timer.",
+      "type": "object",
+      "properties": {
+        "claimStartedAtMs": {
+          "type": "integer"
+        },
+        "unlockAtMs": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAtMs": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "claimStartedAtMs",
+        "unlockAtMs",
+        "updatedAt",
+        "updatedAtMs"
+      ]
+    },
     "TapliCounter": {
       "title": "TapliCounter",
       "description": "Global atomic Tapli mini-game counter document stored at site_config/tapli_counter.",
@@ -591,6 +617,12 @@
         "$ref": "#/entities/LiveBroadcast"
       },
       "description": "Publicly readable live broadcast message for Modino Pet. Create, update, and delete strictly restricted to verified site owners with strict schema validation."
+    },
+    "/site_config/vault_claim_timer": {
+      "schema": {
+        "$ref": "#/entities/VaultClaimTimerConfig"
+      },
+      "description": "Publicly readable 100-hour gift card claim countdown timer. Public create enforces exact 100-hour (360000000ms) cooldown; update and delete strictly restricted to verified site owners."
     },
     "/developer_reviews/{reviewId}": {
       "schema": {

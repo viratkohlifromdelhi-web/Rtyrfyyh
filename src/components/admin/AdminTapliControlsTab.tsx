@@ -1,11 +1,15 @@
 import { useRef, useState } from 'react';
 import {
+  Clapperboard,
   Flame,
+  Hourglass,
+  Play,
   Radio,
   RefreshCw,
   RotateCcw,
   Snowflake,
   Trophy,
+  Unlock,
   X,
   Zap,
 } from 'lucide-react';
@@ -34,6 +38,17 @@ interface AdminTapliControlsTabProps {
   onRecheckTapli: () => void;
   onSetExactTapli: (targetCount: number) => void;
   onResetTapliToZero: () => void;
+  // Vault 100h Gift Timer Admin Control
+  vaultTimerState: 'ready' | 'counting' | 'unlocked';
+  vaultTimerStatusLabel: string;
+  vaultTimerUnlockISTLabel: string;
+  mutatingVaultTimer: boolean;
+  vaultTimerFeedback: string | null;
+  vaultTimerError: string | null;
+  onResetVaultTimer: () => void;
+  onInstantUnlockVaultTimer: () => void;
+  // Pre Midnight 2 Min Show Preview Launcher
+  onPreviewMidnightShow?: (startSec: 120 | 30) => void;
   // Remote Modino Live Broadcast props
   broadcastMessage: string;
   broadcastMood: LiveBroadcastMood;
@@ -63,6 +78,15 @@ export function AdminTapliControlsTab({
   onRecheckTapli,
   onSetExactTapli,
   onResetTapliToZero,
+  vaultTimerState,
+  vaultTimerStatusLabel,
+  vaultTimerUnlockISTLabel,
+  mutatingVaultTimer,
+  vaultTimerFeedback,
+  vaultTimerError,
+  onResetVaultTimer,
+  onInstantUnlockVaultTimer,
+  onPreviewMidnightShow,
   broadcastMessage,
   broadcastMood,
   broadcastConfetti,
@@ -465,6 +489,128 @@ export function AdminTapliControlsTab({
           </div>
         )}
       </section>
+
+      {/* SECTION 3: Compact Vault 100h Gift Timer Control */}
+      <section
+        data-testid="admin-vault-100h-timer-card"
+        className="space-y-3 rounded-2xl border border-[#C6A3FF]/30 bg-[#1B1220] p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#C6A3FF]/40 bg-[#C6A3FF]/15 text-[#DEC8FF]">
+              <Hourglass className="h-4 w-4" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-[#FAF4F7]">Vault 100h Gift Timer</h2>
+              <p className="text-[11px] text-[#B9A3B3]">
+                Live Firestore <code className="font-mono text-[#DEC8FF]">site_config/vault_claim_timer</code>
+              </p>
+            </div>
+          </div>
+
+          <span
+            data-testid="admin-vault-timer-status-pill"
+            className={`inline-flex items-center rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums ${
+              vaultTimerState === 'unlocked'
+                ? 'border-[#34D399]/45 bg-[#34D399]/15 text-[#34D399]'
+                : vaultTimerState === 'counting'
+                  ? 'border-[#F3C969]/45 bg-[#F3C969]/15 text-[#F3C969]'
+                  : 'border-white/14 bg-white/[0.05] text-[#B9A3B3]'
+            }`}
+          >
+            {vaultTimerStatusLabel}
+          </span>
+        </div>
+
+        {vaultTimerUnlockISTLabel && vaultTimerState !== 'ready' && (
+          <p className="rounded-xl border border-white/[0.07] bg-[#110B14]/75 px-3 py-2 text-[11.5px] text-[#DFCEDB]">
+            {vaultTimerUnlockISTLabel}
+          </p>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            data-testid="admin-vault-timer-unlock-btn"
+            disabled={mutatingVaultTimer || vaultTimerState === 'unlocked'}
+            onClick={onInstantUnlockVaultTimer}
+            className="inline-flex min-h-[38px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#E6B85C] to-[#D49435] px-4 py-2 text-xs font-bold text-[#1A0D18] transition-all hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45 sm:flex-none"
+          >
+            <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{mutatingVaultTimer ? 'Updating...' : 'Instant Unlock Now'}</span>
+          </button>
+
+          <button
+            type="button"
+            data-testid="admin-vault-timer-reset-btn"
+            disabled={mutatingVaultTimer || vaultTimerState === 'ready'}
+            onClick={onResetVaultTimer}
+            className="inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/14 bg-white/[0.05] px-4 py-2 text-xs font-semibold text-[#FAF4F7] transition-colors hover:border-rose-400/45 hover:bg-rose-500/15 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>Reset Timer</span>
+          </button>
+        </div>
+
+        {vaultTimerFeedback && (
+          <p
+            role="status"
+            className="rounded-xl border border-[#34D399]/35 bg-[#34D399]/12 px-3 py-2 text-[11.5px] font-semibold text-[#34D399]"
+          >
+            {vaultTimerFeedback}
+          </p>
+        )}
+        {vaultTimerError && (
+          <p
+            role="alert"
+            className="rounded-xl border border-rose-400/40 bg-rose-500/12 px-3 py-2 text-[11.5px] text-rose-200"
+          >
+            {vaultTimerError}
+          </p>
+        )}
+      </section>
+
+      {/* SECTION 4: Compact Pre Midnight 2 Min Show Preview Launcher */}
+      {onPreviewMidnightShow && (
+        <section
+          data-testid="admin-premidnight-preview-card"
+          className="space-y-3 rounded-2xl border border-[#E6B85C]/35 bg-gradient-to-br from-[#231524] via-[#1B1220] to-[#26181F] p-4"
+        >
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#E6B85C]/45 bg-[#E6B85C]/15 text-[#F6D587]">
+              <Clapperboard className="h-4 w-4" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-[#FAF4F7]">Pre Midnight 2 Min Show Preview 🎬</h2>
+              <p className="text-[11px] text-[#B9A3B3]">
+                Simulate the 11:58 PM to 12:00 AM IST show right now without altering the real unlock date
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              data-testid="admin-preview-full-2min-btn"
+              onClick={() => onPreviewMidnightShow(120)}
+              className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#F06A98] to-[#D94B7D] px-4 py-2 text-xs font-bold text-white transition-all hover:brightness-110 sm:flex-none"
+            >
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Preview Full 2 Min Show ✨</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="admin-preview-30s-btn"
+              onClick={() => onPreviewMidnightShow(30)}
+              className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#F3C969]/50 bg-[#F3C969]/15 px-4 py-2 text-xs font-bold text-[#F7DDA0] transition-all hover:bg-[#F3C969]/25 sm:flex-none"
+            >
+              <Flame className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Preview Final 30s Countdown 🔥</span>
+            </button>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

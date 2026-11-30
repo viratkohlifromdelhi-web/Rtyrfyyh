@@ -107,6 +107,13 @@ import {
   type AdminTabId,
   type CleanSlateSelection,
 } from '../utils/adminHelpers';
+import {
+  evaluateVaultTimerState,
+  ownerInstantUnlockVaultClaimTimer,
+  ownerResetVaultClaimTimer,
+  subscribeToVaultClaimTimer,
+  type VaultClaimTimerRecord,
+} from '../utils/vaultClaimTimer';
 import { AdminOverviewTab } from './admin/AdminOverviewTab';
 import { AdminHerTabletTab } from './admin/AdminHerTabletTab';
 import { AdminRatingsNotesTab } from './admin/AdminRatingsNotesTab';
@@ -116,6 +123,7 @@ import { AdminToolsTab } from './admin/AdminToolsTab';
 
 interface OwnerAnalyticsDashboardProps {
   onClose: () => void;
+  onPreviewMidnightShow?: (startSec: 120 | 30) => void;
 }
 
 const PIN_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'CLEAR', '0', 'BACK'] as const;
@@ -187,7 +195,10 @@ async function inspectOfflineCachePack(): Promise<AdminOfflinePackStatus> {
   }
 }
 
-export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProps) {
+export function OwnerAnalyticsDashboard({
+  onClose,
+  onPreviewMidnightShow,
+}: OwnerAnalyticsDashboardProps) {
   const [pinDigits, setPinDigits] = useState('');
   const [pinUnlocked, setPinUnlocked] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
@@ -249,6 +260,14 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
   const [tapliFeedback, setTapliFeedback] = useState<string | null>(null);
   const [tapliError, setTapliError] = useState<string | null>(null);
   const tapliFeedbackTimerRef = useRef<number | null>(null);
+
+  // Vault 100h Gift Timer Admin Control
+  const [vaultTimerRecord, setVaultTimerRecord] = useState<VaultClaimTimerRecord | null>(null);
+  const [vaultTimerNowMs, setVaultTimerNowMs] = useState<number>(() => Date.now());
+  const [mutatingVaultTimer, setMutatingVaultTimer] = useState(false);
+  const [vaultTimerFeedback, setVaultTimerFeedback] = useState<string | null>(null);
+  const [vaultTimerError, setVaultTimerError] = useState<string | null>(null);
+  const vaultTimerToastRef = useRef<number | null>(null);
 
   // Clean Slate
   const [runningCleanSlate, setRunningCleanSlate] = useState(false);
@@ -355,6 +374,7 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
       if (cleanToastTimerRef.current !== null) window.clearTimeout(cleanToastTimerRef.current);
       if (broadcastToastTimerRef.current !== null) window.clearTimeout(broadcastToastTimerRef.current);
       if (tapliFeedbackTimerRef.current !== null) window.clearTimeout(tapliFeedbackTimerRef.current);
+      if (vaultTimerToastRef.current !== null) window.clearTimeout(vaultTimerToastRef.current);
       Object.values(loadedVoiceUrlsRef.current).forEach((url) => {
         try {
           URL.revokeObjectURL(url);
@@ -494,6 +514,29 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
     );
     return () => unsub();
   }, [isVerifiedOwner, pinUnlocked]);
+
+  // Subscribe to /site_config/vault_claim_timer
+  useEffect(() => {
+    if (!pinUnlocked || !isVerifiedOwner || !db) return;
+    const unsub = subscribeToVaultClaimTimer(
+      (rec) => {
+        setVaultTimerRecord(rec);
+        setVaultTimerNowMs(Date.now());
+      },
+      (err) => {
+        const parsed = parseFirestoreErrorSummary(err);
+        setVaultTimerError(parsed.detail || parsed.label);
+      },
+    );
+    return () => unsub();
+  }, [isVerifiedOwner, pinUnlocked]);
+
+  // Keep admin vault timer display ticking every 30s when counting down
+  useEffect(() => {
+    if (!pinUnlocked || !isVerifiedOwner || !vaultTimerRecord) return;
+    const id = window.setInterval(() => setVaultTimerNowMs(Date.now()), 30_000);
+    return () => window.clearInterval(id);
+  }, [isVerifiedOwner, pinUnlocked, vaultTimerRecord]);
 
   // 1s ticker for broadcast TTL countdown
   useEffect(() => {
@@ -791,6 +834,54 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
       cleanToastTimerRef.current = null;
     }, 3600);
   }, []);
+
+  const showVaultTimerToast = useCallback((text: string) => {
+    setVaultTimerFeedback(text);
+    if (vaultTimerToastRef.current !== null) window.clearTimeout(vaultTimerToastRef.current);
+    vaultTimerToastRef.current = window.setTimeout(() => {
+      setVaultTimerFeedback(null);
+      vaultTimerToastRef.current = null;
+    }, 3400);
+  }, []);
+
+  const handleResetVaultClaimTimer = useCallback(async () => {
+    if (mutatingVaultTimer) return;
+    setMutatingVaultTimer(true);
+    setVaultTimerError(null);
+    try {
+      await ownerResetVaultClaimTimer();
+      setVaultTimerRecord(null);
+      setVaultTimerNowMs(Date.now());
+      showVaultTimerToast('Vault 100h timer reset to Not Claimed');
+    } catch (err) {
+      const parsed = parseFirestoreErrorSummary(err);
+      setVaultTimerError(parsed.detail || parsed.label || 'Could not reset vault timer.');
+    } finally {
+      setMutatingVaultTimer(false);
+    }
+  }, [mutatingVaultTimer, showVaultTimerToast]);
+
+  const handleInstantUnlockVaultClaimTimer = useCallback(async () => {
+    if (mutatingVaultTimer) return;
+    setMutatingVaultTimer(true);
+    setVaultTimerError(null);
+    try {
+      const updated = await ownerInstantUnlockVaultClaimTimer(vaultTimerRecord);
+      setVaultTimerRecord(updated);
+      setVaultTimerNowMs(Date.now());
+      showVaultTimerToast('Gift card code unlocked immediately ✨');
+    } catch (err) {
+      const parsed = parseFirestoreErrorSummary(err);
+      setVaultTimerError(parsed.detail || parsed.label || 'Could not instant unlock vault timer.');
+    } finally {
+      setMutatingVaultTimer(false);
+    }
+  }, [mutatingVaultTimer, showVaultTimerToast, vaultTimerRecord]);
+
+  const vaultTimerEval = useMemo(
+    () => evaluateVaultTimerState(vaultTimerRecord, vaultTimerNowMs),
+    [vaultTimerNowMs, vaultTimerRecord],
+  );
 
   // Handlers
   const handleSelectTab = useCallback((tab: AdminTabId) => {
@@ -1735,6 +1826,15 @@ export function OwnerAnalyticsDashboard({ onClose }: OwnerAnalyticsDashboardProp
                 onRecheckTapli={() => void handleRecheckTapli()}
                 onSetExactTapli={(count) => void handleSetExactTapli(count)}
                 onResetTapliToZero={() => void handleResetTapliToZero()}
+                vaultTimerState={vaultTimerEval.state}
+                vaultTimerStatusLabel={vaultTimerEval.compactAdminStatus}
+                vaultTimerUnlockISTLabel={vaultTimerEval.unlockISTLabel}
+                mutatingVaultTimer={mutatingVaultTimer}
+                vaultTimerFeedback={vaultTimerFeedback}
+                vaultTimerError={vaultTimerError}
+                onResetVaultTimer={() => void handleResetVaultClaimTimer()}
+                onInstantUnlockVaultTimer={() => void handleInstantUnlockVaultClaimTimer()}
+                onPreviewMidnightShow={onPreviewMidnightShow}
                 broadcastMessage={broadcastMessage}
                 broadcastMood={broadcastMood}
                 broadcastConfetti={broadcastConfetti}

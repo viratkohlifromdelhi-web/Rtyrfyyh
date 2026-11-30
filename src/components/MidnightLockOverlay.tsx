@@ -21,6 +21,8 @@ import { bgMusicPlayer } from '../utils/musicSynth';
 import { soundEngine } from '../utils/soundEngine';
 import { unlockKissAudioContext } from './originStory/kissAudioSingleton';
 import { CountdownBluffView } from './CountdownBluffView';
+import { PreMidnightShow } from './PreMidnightShow';
+import { PRE_MIDNIGHT_WINDOW_SEC } from '../utils/preMidnightShow';
 
 interface MidnightLockOverlayProps {
   onUnlock: () => void;
@@ -79,6 +81,10 @@ export function MidnightLockOverlay({
   const [shakeCount, setShakeCount] = useState(0);
 
   const hasAutoUnlockedRef = useRef(false);
+  const wasInPreMidnightShowRef = useRef(
+    computeCountdownParts(Date.now(), targetTimeMs).remainingMs > 0 &&
+      computeCountdownParts(Date.now(), targetTimeMs).remainingMs <= PRE_MIDNIGHT_WINDOW_SEC * 1000,
+  );
   const userHasGesturedRef = useRef(false);
   const timersRef = useRef<number[]>([]);
 
@@ -205,8 +211,12 @@ export function MidnightLockOverlay({
   useEffect(() => {
     const syncTick = () => {
       const next = computeCountdownParts(Date.now(), targetTimeMs);
+      if (next.remainingMs > 0 && next.remainingMs <= PRE_MIDNIGHT_WINDOW_SEC * 1000) {
+        wasInPreMidnightShowRef.current = true;
+      }
       setCountdown(next);
-      if (next.isUnlocked) {
+      // When inside the final 2-minute show, PreMidnightShow owns the exact 0s 450ms bloom -> Stage 2 handoff.
+      if (next.isUnlocked && !hasAutoUnlockedRef.current && !wasInPreMidnightShowRef.current) {
         triggerMidnightCelebration();
       }
     };
@@ -228,6 +238,23 @@ export function MidnightLockOverlay({
       window.removeEventListener('focus', syncTick);
     };
   }, [targetTimeMs, triggerMidnightCelebration]);
+
+  const handlePreMidnightShowComplete = useCallback(() => {
+    if (hasAutoUnlockedRef.current) return;
+    hasAutoUnlockedRef.current = true;
+    try {
+      trackEvent('midnight_auto_unlocked', 'Pre Midnight 2 Min Show Auto Unlock');
+    } catch {
+      // silent
+    }
+    try {
+      unlockKissAudioContext();
+      bgMusicPlayer.warmUp();
+    } catch {
+      // silent
+    }
+    onUnlock();
+  }, [onUnlock]);
 
   // Trigger secret 9876 bypass unlock
   const triggerSecretBypass = useCallback(() => {
@@ -399,6 +426,22 @@ export function MidnightLockOverlay({
 
   const isFadingOut = exitMode !== 'none';
   const fadeDurationClass = exitMode === 'midnight' ? 'duration-[450ms]' : 'duration-[400ms]';
+  const isInFinalTwoMinutes =
+    !isCelebrating &&
+    !bypassToastVisible &&
+    exitMode === 'none' &&
+    (wasInPreMidnightShowRef.current ||
+      (countdown.remainingMs > 0 && countdown.remainingMs <= PRE_MIDNIGHT_WINDOW_SEC * 1000));
+
+  if (isInFinalTwoMinutes) {
+    return (
+      <PreMidnightShow
+        targetTimeMs={targetTimeMs}
+        isPreviewMode={false}
+        onComplete={handlePreMidnightShowComplete}
+      />
+    );
+  }
 
   const units = [
     { key: 'days', label: 'Days', value: countdown.daysStr, isSeconds: false },

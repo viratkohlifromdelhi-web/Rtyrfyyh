@@ -5,6 +5,8 @@ import { FloatingConfettiButton } from './components/FloatingConfettiButton';
 import { HeroSection } from './components/HeroSection';
 import { MidnightLockOverlay } from './components/MidnightLockOverlay';
 import { OfflineStatusPill } from './components/OfflineStatusPill';
+import { PreMidnightShow } from './components/PreMidnightShow';
+import { parsePreviewFinaleParam } from './utils/preMidnightShow';
 import { SparkleRainCanvas } from './components/SparkleRainCanvas';
 import {
   TheatreIntroOverlay,
@@ -1205,6 +1207,11 @@ export default function App() {
   const [showOwnerDashboard, setShowOwnerDashboard] = useState<boolean>(
     () => typeof window !== 'undefined' && isInsightsQuery(window.location.search),
   );
+  const [previewFinaleStartSec, setPreviewFinaleStartSec] = useState<120 | 30 | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return parsePreviewFinaleParam(window.location.search)?.startRemainingSec ?? null;
+  });
+  const [previewReturnToAdmin, setPreviewReturnToAdmin] = useState(false);
   const [isMidnightLocked, setIsMidnightLocked] = useState<boolean>(() =>
     shouldShowMidnightLock(Date.now()),
   );
@@ -1232,6 +1239,38 @@ export default function App() {
     setShowOwnerDashboard(false);
   }, []);
 
+  const handlePreviewMidnightShow = useCallback((startSec: 120 | 30) => {
+    setPreviewReturnToAdmin(true);
+    setShowOwnerDashboard(false);
+    setPreviewFinaleStartSec(startSec);
+  }, []);
+
+  const handleExitPreviewFinale = useCallback(() => {
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has('preview_finale')) {
+        url.searchParams.delete('preview_finale');
+        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      }
+    } catch {
+      // silent
+    }
+    setPreviewFinaleStartSec(null);
+    if (previewReturnToAdmin) {
+      setPreviewReturnToAdmin(false);
+      setShowOwnerDashboard(true);
+    }
+  }, [previewReturnToAdmin]);
+
+  const handleCompletePreviewFinale = useCallback(() => {
+    unlockKissAudioContext();
+    soundEngine.unlock();
+    bgMusicPlayer.warmUp();
+    setPreviewReturnToAdmin(false);
+    setPreviewFinaleStartSec(null);
+    setIsMidnightLocked(false);
+  }, []);
+
   // Synchronously unlock Web AudioContexts on the very first user tap/key anywhere
   // so mobile Chrome/Safari/in-app browsers pre-decode Scene 5 & Stage 4 background music cleanly.
   useEffect(() => {
@@ -1248,16 +1287,16 @@ export default function App() {
     };
   }, []);
 
-  // Lock document scroll during Stage 1 (Midnight Countdown Lock) so nothing can rubber-band behind it
+  // Lock document scroll during Stage 1 (Midnight Countdown Lock) or Pre-Midnight Show Preview
   useEffect(() => {
-    if (!isMidnightLocked) return;
+    if (!isMidnightLocked && previewFinaleStartSec === null) return;
     document.documentElement.classList.add('stage-scroll-locked');
     document.body.classList.add('stage-scroll-locked');
     return () => {
       document.documentElement.classList.remove('stage-scroll-locked');
       document.body.classList.remove('stage-scroll-locked');
     };
-  }, [isMidnightLocked]);
+  }, [isMidnightLocked, previewFinaleStartSec]);
 
   const handleMidnightUnlock = useCallback(() => {
     unlockKissAudioContext();
@@ -1269,8 +1308,22 @@ export default function App() {
   if (showOwnerDashboard) {
     return (
       <Suspense fallback={<div className="min-h-screen bg-[#120A16]" />}>
-        <OwnerAnalyticsDashboard onClose={handleCloseOwnerDashboard} />
+        <OwnerAnalyticsDashboard
+          onClose={handleCloseOwnerDashboard}
+          onPreviewMidnightShow={handlePreviewMidnightShow}
+        />
       </Suspense>
+    );
+  }
+
+  if (previewFinaleStartSec !== null) {
+    return (
+      <PreMidnightShow
+        isPreviewMode={true}
+        previewStartRemainingSec={previewFinaleStartSec}
+        onComplete={handleCompletePreviewFinale}
+        onExitPreview={handleExitPreviewFinale}
+      />
     );
   }
 
