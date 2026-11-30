@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  VOICE_NOTE_AUDIO_BITRATE,
   VOICE_NOTE_CHUNK_BYTES,
+  VOICE_NOTE_RETRY_DELAYS_MS,
+  VOICE_NOTE_STUDIO_AUDIO_CONSTRAINTS,
+  VOICE_NOTE_UPLOAD_BATCH_SIZE,
   base64ToUint8Array,
   buildVoiceNoteDownloadFilename,
   computeChunkSliceRanges,
@@ -10,8 +14,10 @@ import {
   formatAudioFileSize,
   formatChunkIndexId,
   formatVoiceDuration,
+  isAlreadyExistsFirestoreError,
   pickBestSupportedAudioMimeType,
   resolveAudioFileExtension,
+  runWithRetryBackoff,
   sanitizeVoiceNoteTitle,
   stitchBase64ChunksToUint8Array,
   uint8ArrayToBase64,
@@ -88,10 +94,22 @@ test('base64 encode/decode and out-of-order chunk stitching round-trip binary by
   assert.deepEqual(Array.from(roundTripped), Array.from(original.subarray(0, 128)));
 });
 
-test('pickBestSupportedAudioMimeType honors opus -> webm -> mp4 -> default priority', () => {
+test('pickBestSupportedAudioMimeType honors opus -> aac mp4 -> webm -> mp4 -> default priority', () => {
   assert.equal(
-    pickBestSupportedAudioMimeType((m) => m === 'audio/webm;codecs=opus' || m === 'audio/webm'),
+    pickBestSupportedAudioMimeType(
+      (m) => m === 'audio/webm;codecs=opus' || m === 'audio/mp4;codecs=mp4a.40.2' || m === 'audio/webm',
+    ),
     'audio/webm;codecs=opus',
+  );
+  assert.equal(
+    pickBestSupportedAudioMimeType(
+      (m) => m === 'audio/mp4;codecs=mp4a.40.2' || m === 'audio/webm' || m === 'audio/mp4',
+    ),
+    'audio/mp4;codecs=mp4a.40.2',
+  );
+  assert.equal(
+    pickBestSupportedAudioMimeType((m) => m === 'audio/webm' || m === 'audio/mp4'),
+    'audio/webm',
   );
   assert.equal(
     pickBestSupportedAudioMimeType((m) => m === 'audio/mp4'),
@@ -101,6 +119,77 @@ test('pickBestSupportedAudioMimeType honors opus -> webm -> mp4 -> default prior
     pickBestSupportedAudioMimeType(() => false),
     '',
   );
+});
+
+test('studio audio constants enforce 128 kbps, 48 kHz mono, 360KB chunks, concurrency 2, and exponential backoff', () => {
+  assert.equal(VOICE_NOTE_AUDIO_BITRATE, 128_000);
+  assert.equal(VOICE_NOTE_CHUNK_BYTES, 360_000);
+  assert.equal(VOICE_NOTE_UPLOAD_BATCH_SIZE, 2);
+  assert.deepEqual(VOICE_NOTE_RETRY_DELAYS_MS, [600, 1500, 3000]);
+  assert.deepEqual(VOICE_NOTE_STUDIO_AUDIO_CONSTRAINTS, {
+    sampleRate: { ideal: 48000 },
+    channelCount: { ideal: 1 },
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  });
+});
+
+test('runWithRetryBackoff retries with exact exponential delays, short-circuits already-exists, and throws on exhaustion', async () => {
+  // 1. Succeeds on 3rd try after 600ms and 1500ms backoffs
+  const recordedDelays: number[] = [];
+  let calls = 0;
+  const result = await runWithRetryBackoff(
+    async () => {
+      calls += 1;
+      if (calls < 3) throw new Error('transient network drop');
+      return 'ok';
+    },
+    {
+      sleepFn: async (ms) => {
+        recordedDelays.push(ms);
+      },
+    },
+  );
+  assert.equal(result, 'ok');
+  assert.equal(calls, 3);
+  assert.deepEqual(recordedDelays, [600, 1500]);
+
+  // 2. Treats already-exists cleanly without sleeping when opted in
+  const alreadyDelays: number[] = [];
+  const alreadyRes = await runWithRetryBackoff(
+    async () => {
+      const err = Object.assign(new Error('Document already exists'), { code: 'already-exists' });
+      throw err;
+    },
+    {
+      treatAlreadyExistsAsSuccess: true,
+      sleepFn: async (ms) => {
+        alreadyDelays.push(ms);
+      },
+    },
+  );
+  assert.equal(alreadyRes, undefined);
+  assert.deepEqual(alreadyDelays, []);
+  assert.equal(isAlreadyExistsFirestoreError({ code: 'already-exists' }), true);
+
+  // 3. Exhausts all 3 backoffs (600, 1500, 3000) and rethrows final error
+  const failDelays: number[] = [];
+  await assert.rejects(
+    () =>
+      runWithRetryBackoff(
+        async () => {
+          throw new Error('still offline');
+        },
+        {
+          sleepFn: async (ms) => {
+            failDelays.push(ms);
+          },
+        },
+      ),
+    /still offline/,
+  );
+  assert.deepEqual(failDelays, [600, 1500, 3000]);
 });
 
 test('resolveAudioFileExtension, buildVoiceNoteDownloadFilename, and detectVoiceNoteDeviceType behave accurately', () => {

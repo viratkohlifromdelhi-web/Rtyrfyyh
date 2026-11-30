@@ -241,11 +241,29 @@ export default defineConfig(() => {
             ],
           };
 
+          const manifestJson = JSON.stringify(manifest, null, 2);
           fs.writeFileSync(
             path.resolve(distDir, 'precache-manifest.json'),
-            JSON.stringify(manifest, null, 2),
+            manifestJson,
             'utf-8',
           );
+          fs.writeFileSync(
+            path.resolve(distDir, 'offline-manifest.json'),
+            manifestJson,
+            'utf-8',
+          );
+
+          // Stamp deterministic build version into dist/sw.js so every new Vercel deployment
+          // guarantees a byte-changed Service Worker file for instant Chrome PWA update detection.
+          const distSwPath = path.resolve(distDir, 'sw.js');
+          if (fs.existsSync(distSwPath)) {
+            const rawSw = fs.readFileSync(distSwPath, 'utf-8');
+            const stampedSw = rawSw.replace(
+              "const SW_BUILD_VERSION = 'dev';",
+              `const SW_BUILD_VERSION = '${manifest.version}';`,
+            );
+            fs.writeFileSync(distSwPath, stampedSw, 'utf-8');
+          }
         },
       },
     ],

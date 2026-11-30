@@ -1,117 +1,175 @@
 import { useId } from 'react';
 import type { ModinoMood } from '../utils/modinoReactions';
+import type { ModinoBlushLevel, ModinoPoseOverride } from '../utils/modinoPhysics';
 
 interface ModinoAvatarSvgProps {
   mood: ModinoMood;
   tapRippleKey: number;
   paused?: boolean;
+  blushLevel?: ModinoBlushLevel;
+  poseOverride?: ModinoPoseOverride;
 }
 
-export function ModinoAvatarSvg({ mood, tapRippleKey, paused = false }: ModinoAvatarSvgProps) {
+export function ModinoAvatarSvg({
+  mood,
+  tapRippleKey,
+  paused = false,
+  blushLevel = 'normal',
+  poseOverride = 'none',
+}: ModinoAvatarSvgProps) {
   const uid = useId().replace(/:/g, '');
   const bodyGradId = `modino-body-${uid}`;
   const earGradId = `modino-ear-${uid}`;
   const bellyGradId = `modino-belly-${uid}`;
   const bowGradId = `modino-bow-${uid}`;
+  const blushGlowId = `modino-blush-glow-${uid}`;
 
-  const isSleep = mood === 'sleepy_zzz';
+  const isDragged = poseOverride === 'dragged';
+  const isSnapLand = poseOverride === 'snap_land';
+  const isTwirl = poseOverride === 'twirl';
+  const isCheerWave = poseOverride === 'cheer_wave';
+  const isTripleHop = poseOverride === 'triple_hop';
+  const isMiniHop = poseOverride === 'mini_hop';
+  const isEarWiggle = poseOverride === 'ear_wiggle';
+  const isHeadTilt = poseOverride === 'head_tilt';
+  const isHappyWiggle = poseOverride === 'happy_wiggle';
+
+  const isSleep = mood === 'sleepy_zzz' && !isDragged;
   const isJump = mood === 'jump';
   const isGreeting = mood === 'greeting';
   const isHappy = mood === 'happy_smile';
-  const isLaugh = mood === 'laugh';
-  const isSurprised = mood === 'surprised';
+  const isLaugh = mood === 'laugh' || isTripleHop;
+  const isSurprised = mood === 'surprised' || isDragged;
   const isShy = mood === 'shy_blush';
   const isKiss = mood === 'kiss';
   const isEw = mood === 'ew_cringe';
   const isIdle = mood === 'idle';
 
+  const effectiveBlush: ModinoBlushLevel =
+    blushLevel === 'super'
+      ? 'super'
+      : blushLevel === 'blush' || isShy || isKiss || isSnapLand
+        ? 'blush'
+        : 'normal';
+
   const bodyAnimClass = paused
     ? ''
-    : isSleep
-      ? 'animate-modino-sleep'
-      : isJump
-        ? 'animate-modino-jump'
-        : isGreeting
-          ? 'animate-modino-greeting'
-          : isHappy
-            ? 'animate-modino-happy'
-            : isSurprised
-              ? 'animate-modino-surprised'
-              : isLaugh
-                ? 'animate-modino-laugh'
-                : isShy
-                  ? 'animate-modino-shy'
-                  : isKiss
-                    ? 'animate-modino-kiss'
-                    : isEw
-                      ? 'animate-modino-ew'
-                      : 'animate-modino-idle';
+    : isDragged
+      ? 'animate-modino-drag-wiggle'
+      : isTripleHop
+        ? 'animate-modino-triple-hop'
+        : isTwirl
+          ? 'animate-modino-twirl'
+          : isCheerWave
+            ? 'animate-modino-cheer-wave'
+            : isSnapLand
+              ? 'animate-modino-land-squash'
+              : isMiniHop
+                ? 'animate-modino-mini-hop'
+                : isHeadTilt
+                  ? 'animate-modino-head-tilt'
+                  : isHappyWiggle
+                    ? 'animate-modino-happy-wiggle'
+                    : isSleep
+                      ? 'animate-modino-sleep'
+                      : isJump
+                        ? 'animate-modino-jump'
+                        : isGreeting
+                          ? 'animate-modino-greeting'
+                          : isHappy
+                            ? 'animate-modino-happy'
+                            : isSurprised
+                              ? 'animate-modino-surprised'
+                              : isLaugh
+                                ? 'animate-modino-laugh'
+                                : isShy
+                                  ? 'animate-modino-shy'
+                                  : isKiss
+                                    ? 'animate-modino-kiss'
+                                    : isEw
+                                      ? 'animate-modino-ew'
+                                      : 'animate-modino-idle';
 
   const shadowAnimClass = paused
     ? ''
-    : isJump || isGreeting || isSurprised
-      ? 'animate-modino-shadow-jump'
-      : isSleep
-        ? 'animate-modino-shadow-sleep'
-        : 'animate-modino-shadow-idle';
+    : isDragged
+      ? 'opacity-0 transition-opacity duration-150'
+      : isJump || isGreeting || isSurprised || isTripleHop || isMiniHop
+        ? 'animate-modino-shadow-jump'
+        : isSleep
+          ? 'animate-modino-shadow-sleep'
+          : 'animate-modino-shadow-idle';
 
   const leftEarClass = paused
     ? ''
-    : isSleep
-      ? 'modino-ear-left-sleep'
-      : isSurprised
-        ? 'modino-ear-left-perk'
-        : isJump || isGreeting
-          ? 'animate-modino-ear-left-flop'
-          : 'animate-modino-ear-left-idle';
+    : isDragged || isEarWiggle
+      ? 'animate-modino-ear-left-wiggle'
+      : isSleep
+        ? 'modino-ear-left-sleep'
+        : isSurprised
+          ? 'modino-ear-left-perk'
+          : isJump || isGreeting || isTripleHop || isMiniHop
+            ? 'animate-modino-ear-left-flop'
+            : 'animate-modino-ear-left-idle';
 
   const rightEarClass = paused
     ? ''
-    : isSleep
-      ? 'modino-ear-right-sleep'
-      : isSurprised
-        ? 'modino-ear-right-perk'
-        : isJump || isGreeting
-          ? 'animate-modino-ear-right-flop'
-          : 'animate-modino-ear-right-idle';
+    : isDragged || isEarWiggle
+      ? 'animate-modino-ear-right-wiggle'
+      : isSleep
+        ? 'modino-ear-right-sleep'
+        : isSurprised
+          ? 'modino-ear-right-perk'
+          : isJump || isGreeting || isTripleHop || isMiniHop
+            ? 'animate-modino-ear-right-flop'
+            : 'animate-modino-ear-right-idle';
 
   const leftArmClass = paused
     ? ''
-    : isShy
-      ? 'modino-arm-left-shy'
-      : isJump || isLaugh
-        ? 'modino-arm-left-cheer'
-        : '';
+    : isDragged
+      ? 'animate-modino-arm-flail-left'
+      : isShy || effectiveBlush === 'super'
+        ? 'modino-arm-left-shy'
+        : isJump || isLaugh || isTwirl
+          ? 'modino-arm-left-cheer'
+          : '';
 
   const rightArmClass = paused
     ? ''
-    : isGreeting || isKiss
-      ? 'animate-modino-arm-wave'
-      : isShy
-        ? 'modino-arm-right-shy'
-        : isJump || isLaugh
-          ? 'modino-arm-right-cheer'
-          : '';
+    : isDragged
+      ? 'animate-modino-arm-flail-right'
+      : isGreeting || isKiss || isCheerWave
+        ? 'animate-modino-arm-wave'
+        : isShy || effectiveBlush === 'super'
+          ? 'modino-arm-right-shy'
+          : isJump || isLaugh || isTwirl
+            ? 'modino-arm-right-cheer'
+            : '';
 
-  const showNormalEyes = isIdle || isJump;
-  const showHappyEyes = isHappy || isGreeting;
-  const showLaughEyes = isLaugh;
+  const showNormalEyes = !isDragged && !isTripleHop && (isIdle || isJump);
+  const showHappyEyes = !isDragged && !isTripleHop && (isHappy || isGreeting || isTwirl || isCheerWave);
+  const showLaughEyes = !isDragged && isLaugh;
   const showSurprisedEyes = isSurprised;
-  const showShyEyes = isShy;
-  const showKissEyes = isKiss;
-  const showEwEyes = isEw;
+  const showShyEyes = !isDragged && !isTripleHop && isShy;
+  const showKissEyes = !isDragged && !isTripleHop && isKiss;
+  const showEwEyes = !isDragged && !isTripleHop && isEw;
   const showSleepEyes = isSleep;
 
-  const showSmileMouth = isIdle || isGreeting || isHappy || isShy || isJump;
-  const showLaughMouth = isLaugh;
+  const showSmileMouth = !isDragged && !isTripleHop && (isIdle || isGreeting || isHappy || isShy || isJump || isTwirl || isCheerWave);
+  const showLaughMouth = !isDragged && isLaugh;
   const showSurprisedMouth = isSurprised;
-  const showKissMouth = isKiss;
-  const showEwMouth = isEw;
+  const showKissMouth = !isDragged && !isTripleHop && isKiss;
+  const showEwMouth = !isDragged && !isTripleHop && isEw;
   const showSleepMouth = isSleep;
 
-  const blushFill = isShy || isKiss ? 'rgba(235, 92, 145, 0.78)' : 'rgba(240, 128, 168, 0.42)';
-  const blushRx = isShy || isKiss ? 9.2 : 7.4;
-  const blushRy = isShy || isKiss ? 5.6 : 4.2;
+  const blushFill =
+    effectiveBlush === 'super'
+      ? 'rgba(236, 72, 134, 0.92)'
+      : effectiveBlush === 'blush'
+        ? 'rgba(235, 92, 145, 0.82)'
+        : 'rgba(240, 128, 168, 0.42)';
+  const blushRx = effectiveBlush === 'super' ? 10.6 : effectiveBlush === 'blush' ? 9.4 : 7.4;
+  const blushRy = effectiveBlush === 'super' ? 6.4 : effectiveBlush === 'blush' ? 5.7 : 4.2;
 
   return (
     <svg
@@ -140,15 +198,24 @@ export function ModinoAvatarSvg({ mood, tapRippleKey, paused = false }: ModinoAv
           <stop offset="52%" stopColor="#FCE5A6" />
           <stop offset="100%" stopColor="#E6B85C" />
         </linearGradient>
+        <radialGradient id={blushGlowId} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#FF7AA8" stopOpacity="0.82" />
+          <stop offset="62%" stopColor="#FF9EC0" stopOpacity="0.34" />
+          <stop offset="100%" stopColor="#FF9EC0" stopOpacity="0" />
+        </radialGradient>
       </defs>
 
       {/* Layer 10: Subtle tap ripple ring & soft warm mood aura behind Modino */}
-      {(isKiss || isShy || isHappy || isGreeting) && !paused && (
+      {(isKiss || isShy || isHappy || isGreeting || effectiveBlush !== 'normal' || isTwirl) && !paused && (
         <circle
           cx="60"
           cy="68"
-          r="38"
-          fill="rgba(249, 194, 214, 0.2)"
+          r={effectiveBlush === 'super' ? 42 : 38}
+          fill={
+            effectiveBlush === 'super'
+              ? 'rgba(249, 152, 190, 0.34)'
+              : 'rgba(249, 194, 214, 0.22)'
+          }
           className="transition-opacity duration-300"
         />
       )}
@@ -298,16 +365,34 @@ export function ModinoAvatarSvg({ mood, tapRippleKey, paused = false }: ModinoAv
           />
         </g>
 
-        {/* Layer 5: Dual Petal Rose Blush Cheeks + Optional Shy Lines (///) */}
+        {/* Layer 5: Dual Petal Rose Blush Cheeks + Glowing Blush Halo + Optional Shy Lines (///) */}
         <g data-layer="blushCheeks" className="transition-opacity duration-200">
+          {effectiveBlush !== 'normal' && (
+            <>
+              <ellipse
+                cx="38"
+                cy="73"
+                rx={effectiveBlush === 'super' ? 14.5 : 12.2}
+                ry={effectiveBlush === 'super' ? 9.4 : 7.8}
+                fill={`url(#${blushGlowId})`}
+              />
+              <ellipse
+                cx="82"
+                cy="73"
+                rx={effectiveBlush === 'super' ? 14.5 : 12.2}
+                ry={effectiveBlush === 'super' ? 9.4 : 7.8}
+                fill={`url(#${blushGlowId})`}
+              />
+            </>
+          )}
           <ellipse cx="38" cy="73" rx={blushRx} ry={blushRy} fill={blushFill} />
           <ellipse cx="82" cy="73" rx={blushRx} ry={blushRy} fill={blushFill} />
 
           <g
-            stroke="rgba(217, 75, 125, 0.72)"
+            stroke="rgba(217, 75, 125, 0.78)"
             strokeWidth="1.35"
             strokeLinecap="round"
-            opacity={isShy || isKiss ? 1 : 0}
+            opacity={effectiveBlush !== 'normal' ? 1 : 0}
             className="transition-opacity duration-200"
           >
             <line x1="33.5" y1="75" x2="36" y2="71.2" />

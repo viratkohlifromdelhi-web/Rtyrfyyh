@@ -48,7 +48,7 @@ interface AdminTapliControlsTabProps {
   onResetVaultTimer: () => void;
   onInstantUnlockVaultTimer: () => void;
   // Pre Midnight 2 Min Show Preview Launcher
-  onPreviewMidnightShow?: (startSec: 120 | 30) => void;
+  onPreviewMidnightShow?: (startSec: 240 | 180 | 120 | 30) => void;
   // Remote Modino Live Broadcast props
   broadcastMessage: string;
   broadcastMood: LiveBroadcastMood;
@@ -570,7 +570,7 @@ export function AdminTapliControlsTab({
         )}
       </section>
 
-      {/* SECTION 4: Compact Pre Midnight 2 Min Show Preview Launcher */}
+      {/* SECTION 4: 4-Minute Pre-Midnight Theatrical Show Preview Launcher */}
       {onPreviewMidnightShow && (
         <section
           data-testid="admin-premidnight-preview-card"
@@ -581,29 +581,47 @@ export function AdminTapliControlsTab({
               <Clapperboard className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-[#FAF4F7]">Pre Midnight 2 Min Show Preview 🎬</h2>
+              <h2 className="text-sm font-bold text-[#FAF4F7]">Pre Midnight 4 Min Show Preview 🎬</h2>
               <p className="text-[11px] text-[#B9A3B3]">
-                Simulate the 11:58 PM to 12:00 AM IST show right now without altering the real unlock date
+                Simulate the 11:56 PM to 12:00 AM IST experience right now without altering the real unlock date
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <button
               type="button"
-              data-testid="admin-preview-full-2min-btn"
-              onClick={() => onPreviewMidnightShow(120)}
-              className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#F06A98] to-[#D94B7D] px-4 py-2 text-xs font-bold text-white transition-all hover:brightness-110 sm:flex-none"
+              data-testid="admin-preview-full-4min-btn"
+              onClick={() => onPreviewMidnightShow(240)}
+              className="inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#F06A98] to-[#D94B7D] px-4 py-2 text-xs font-bold text-white transition-all hover:brightness-110"
             >
               <Play className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Preview Full 2 Min Show ✨</span>
+              <span>Preview Full 4 Min Show ✨</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="admin-preview-modino-btn"
+              onClick={() => onPreviewMidnightShow(180)}
+              className="inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#F59EBD]/50 bg-[#F59EBD]/15 px-4 py-2 text-xs font-bold text-[#FFD5E5] transition-all hover:bg-[#F59EBD]/25"
+            >
+              <span>Preview Modino Debut (11:57) 🐰</span>
+            </button>
+
+            <button
+              type="button"
+              data-testid="admin-preview-morgan-btn"
+              onClick={() => onPreviewMidnightShow(120)}
+              className="inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#C7B6F5]/45 bg-[#C7B6F5]/15 px-4 py-2 text-xs font-bold text-[#E6DCFF] transition-all hover:bg-[#C7B6F5]/25"
+            >
+              <span>Preview Morgan Story (11:58) 🎀</span>
             </button>
 
             <button
               type="button"
               data-testid="admin-preview-30s-btn"
               onClick={() => onPreviewMidnightShow(30)}
-              className="inline-flex min-h-[40px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#F3C969]/50 bg-[#F3C969]/15 px-4 py-2 text-xs font-bold text-[#F7DDA0] transition-all hover:bg-[#F3C969]/25 sm:flex-none"
+              className="inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-[#F3C969]/50 bg-[#F3C969]/15 px-4 py-2 text-xs font-bold text-[#F7DDA0] transition-all hover:bg-[#F3C969]/25"
             >
               <Flame className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Preview Final 30s Countdown 🔥</span>

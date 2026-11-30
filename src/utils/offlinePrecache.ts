@@ -22,6 +22,11 @@ import {
   subscribeToOfflineQueue,
   type OfflineQueueState,
 } from './offlineQueue';
+import {
+  createPwaUpdateController,
+  shouldCheckForSwUpdate,
+  type PwaBusySource,
+} from './pwaUpdateCore';
 
 const OFFLINE_READY_STORAGE_KEY = 'morgan_offline_precache_ready_v1';
 
@@ -34,7 +39,109 @@ let precacheProgress: OfflinePrecacheProgress = {
 };
 
 const progressListeners = new Set<(progress: OfflinePrecacheProgress) => void>();
+const updateReadyListeners = new Set<(available: boolean) => void>();
 let coordinatorInitialized = false;
+let lastSwUpdateCheckMs = 0;
+
+const pwaUpdateController = createPwaUpdateController(
+  typeof navigator !== 'undefined' &&
+    'serviceWorker' in navigator &&
+    Boolean(navigator.serviceWorker.controller),
+);
+
+function notifyUpdateReadyListeners(): void {
+  const available = pwaUpdateController.isUpdatePending();
+  for (const listener of updateReadyListeners) {
+    try {
+      listener(available);
+    } catch {
+      // Silent
+    }
+  }
+}
+
+/**
+ * Marks a sensitive UX flow (Stage 2 Intro Video, Stage 3 Origin Story, or active Voice Note recording)
+ * so an incoming PWA update defers cleanly to the pastel refresh pill instead of interrupting playback.
+ */
+export function setPwaUpdateBusy(source: PwaBusySource, busy: boolean): void {
+  pwaUpdateController.setBusy(source, busy);
+}
+
+/**
+ * Triggered when the user taps the non-intrusive "Fresh Update Ready · Tap to Refresh ✨" pill.
+ */
+export function applyPendingPwaUpdate(): void {
+  if (typeof window === 'undefined') return;
+  if (!pwaUpdateController.markReloadStarted()) return;
+  notifyUpdateReadyListeners();
+  try {
+    window.location.reload();
+  } catch {
+    // Silent fallback
+  }
+}
+
+/**
+ * React hook subscribed to deferred PWA update availability.
+ */
+export function usePwaUpdateAvailable(): boolean {
+  const [available, setAvailable] = useState<boolean>(() => pwaUpdateController.isUpdatePending());
+
+  useEffect(() => {
+    const onChange = (next: boolean) => setAvailable(next);
+    updateReadyListeners.add(onChange);
+    setAvailable(pwaUpdateController.isUpdatePending());
+    return () => {
+      updateReadyListeners.delete(onChange);
+    };
+  }, []);
+
+  return available;
+}
+
+async function promptWaitingWorkerToActivate(reg: ServiceWorkerRegistration): Promise<void> {
+  try {
+    if (reg.waiting) {
+      reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+    }
+  } catch {
+    // Silent
+  }
+}
+
+async function checkForPwaUpdateSafely(force = false): Promise<void> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  const nowMs = Date.now();
+  const isHidden = typeof document !== 'undefined' ? document.hidden : false;
+
+  if (
+    !force &&
+    !shouldCheckForSwUpdate({
+      isOnline: navigator.onLine,
+      isDocumentHidden: isHidden,
+      nowMs,
+      lastCheckMs: lastSwUpdateCheckMs,
+    })
+  ) {
+    return;
+  }
+
+  if (!navigator.onLine) return;
+  lastSwUpdateCheckMs = nowMs;
+
+  try {
+    const reg =
+      (await navigator.serviceWorker.getRegistration('/')) ||
+      (await navigator.serviceWorker.ready);
+    if (!reg) return;
+    await promptWaitingWorkerToActivate(reg);
+    await reg.update();
+    await promptWaitingWorkerToActivate(reg);
+  } catch {
+    // Silent graceful fallback when offline or restricted
+  }
+}
 
 function readPersistedOfflineReady(): boolean {
   if (typeof window === 'undefined' || !window.localStorage) return false;
@@ -145,12 +252,56 @@ export function initProactiveOfflineEngine(): void {
     }
   });
 
+  // Safe automatic reload once a newer Service Worker takes control.
+  // First-time visitors (no initial controller) never reload; busy flows (Intro Video,
+  // Origin Story, active Voice Note recording) defer cleanly to the pastel refresh pill.
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    const action = pwaUpdateController.handleControllerChange();
+    if (action === 'reload_now') {
+      try {
+        window.location.reload();
+      } catch {
+        // Silent fallback
+      }
+      return;
+    }
+    if (action === 'defer_with_pill') {
+      notifyUpdateReadyListeners();
+    }
+  });
+
+  const attachRegistrationUpdateWatcher = async () => {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg.waiting) {
+        await promptWaitingWorkerToActivate(reg);
+      }
+      reg.addEventListener('updatefound', () => {
+        const installing = reg.installing;
+        if (!installing) return;
+        installing.addEventListener('statechange', () => {
+          if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+            try {
+              installing.postMessage({ type: 'SKIP_WAITING' });
+            } catch {
+              // Silent
+            }
+          }
+        });
+      });
+    } catch {
+      // Silent fallback
+    }
+  };
+
   const kickOff = () => {
     void requestPersistentStorageSilently();
     void registerPeriodicPrecacheRefresh();
+    void attachRegistrationUpdateWatcher();
     // Wait a polite 1200ms after first paint so Stage 1 / initial load hits 60fps immediately
     window.setTimeout(() => {
       if (navigator.onLine) {
+        void checkForPwaUpdateSafely(true);
         void postMessageToServiceWorker({ type: 'START_PROACTIVE_PRECACHE' });
       }
     }, 1200);
@@ -162,10 +313,20 @@ export function initProactiveOfflineEngine(): void {
     window.addEventListener('load', kickOff, { once: true });
   }
 
-  window.addEventListener('online', () => {
-    if (precacheProgress.status !== 'ready') {
-      void postMessageToServiceWorker({ type: 'START_PROACTIVE_PRECACHE' });
+  // Re-check for fresh Vercel deployments whenever the installed Morgan PWA returns to foreground
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && navigator.onLine) {
+      void checkForPwaUpdateSafely(false);
     }
+  });
+
+  // Re-check for fresh deployments & resume precaching whenever connectivity returns
+  window.addEventListener('online', () => {
+    void checkForPwaUpdateSafely(true);
+    void postMessageToServiceWorker({
+      type: 'START_PROACTIVE_PRECACHE',
+      forceRefresh: precacheProgress.status === 'ready',
+    });
   });
 }
 

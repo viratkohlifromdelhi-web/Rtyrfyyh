@@ -121,9 +121,11 @@ import { AdminTapliControlsTab } from './admin/AdminTapliControlsTab';
 import { AdminAllVisitsTab } from './admin/AdminAllVisitsTab';
 import { AdminToolsTab } from './admin/AdminToolsTab';
 
+import type { PreMidnightStartSec } from '../utils/preMidnightShow';
+
 interface OwnerAnalyticsDashboardProps {
   onClose: () => void;
-  onPreviewMidnightShow?: (startSec: 120 | 30) => void;
+  onPreviewMidnightShow?: (startSec: PreMidnightStartSec) => void;
 }
 
 const PIN_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'CLEAR', '0', 'BACK'] as const;

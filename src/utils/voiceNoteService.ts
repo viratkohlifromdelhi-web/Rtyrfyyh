@@ -17,6 +17,15 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 export const VOICE_NOTES_COLLECTION = 'developer_voice_notes';
 export const VOICE_NOTE_CHUNK_BYTES = 360_000;
 export const VOICE_NOTE_UPLOAD_BATCH_SIZE = 2;
+export const VOICE_NOTE_AUDIO_BITRATE = 128_000;
+export const VOICE_NOTE_RETRY_DELAYS_MS = [600, 1500, 3000] as const;
+export const VOICE_NOTE_STUDIO_AUDIO_CONSTRAINTS: MediaTrackConstraints = {
+  sampleRate: { ideal: 48000 },
+  channelCount: { ideal: 1 },
+  echoCancellation: true,
+  noiseSuppression: true,
+  autoGainControl: true,
+};
 export const VOICE_NOTE_MAX_TITLE_LEN = 80;
 export const VOICE_NOTE_MAX_CHUNKS = 200;
 export const VOICE_NOTE_MAX_BYTES = VOICE_NOTE_CHUNK_BYTES * VOICE_NOTE_MAX_CHUNKS;
@@ -200,7 +209,11 @@ export function stitchBase64ChunksToUint8Array(
 }
 
 /**
- * Selects optimal compact MediaRecorder MIME type in strict preference order.
+ * Selects optimal studio-quality MediaRecorder MIME type in strict preference order:
+ * 1. audio/webm;codecs=opus (Chrome/Android/Redmi Pad 2 Pro studio Opus)
+ * 2. audio/mp4;codecs=mp4a.40.2 (Safari/iOS studio AAC)
+ * 3. audio/webm
+ * 4. audio/mp4
  */
 export function pickBestSupportedAudioMimeType(
   isTypeSupported?: (mime: string) => boolean,
@@ -212,7 +225,12 @@ export function pickBestSupportedAudioMimeType(
       : null);
   if (!checker) return '';
 
-  const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/mp4;codecs=mp4a.40.2',
+    'audio/webm',
+    'audio/mp4',
+  ];
   for (const mime of candidates) {
     try {
       if (checker(mime)) return mime;
@@ -221,6 +239,53 @@ export function pickBestSupportedAudioMimeType(
     }
   }
   return '';
+}
+
+export function isAlreadyExistsFirestoreError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const code = 'code' in error ? String((error as { code?: unknown }).code ?? '').toLowerCase() : '';
+  const msg = error instanceof Error ? error.message.toLowerCase() : '';
+  return code === 'already-exists' || msg.includes('already-exists') || msg.includes('already exists');
+}
+
+function defaultSleep(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+/**
+ * Resilient retry wrapper with exponential backoff (600ms, 1500ms, 3000ms) for
+ * parent metadata and chunk writes. Treats `already-exists` cleanly when opted in
+ * so interrupted retries never collide with `allow update: if false`.
+ */
+export async function runWithRetryBackoff<T>(
+  operation: (attemptIndex: number) => Promise<T>,
+  options?: {
+    retryDelaysMs?: readonly number[];
+    sleepFn?: (ms: number) => Promise<void>;
+    treatAlreadyExistsAsSuccess?: boolean;
+  },
+): Promise<T | undefined> {
+  const delays = options?.retryDelaysMs ?? VOICE_NOTE_RETRY_DELAYS_MS;
+  const sleepFn = options?.sleepFn ?? defaultSleep;
+  const treatAlreadyExists = options?.treatAlreadyExistsAsSuccess ?? false;
+
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= delays.length; attempt += 1) {
+    try {
+      return await operation(attempt);
+    } catch (err) {
+      if (treatAlreadyExists && isAlreadyExistsFirestoreError(err)) {
+        return undefined;
+      }
+      lastError = err;
+      if (attempt < delays.length) {
+        await sleepFn(delays[attempt]);
+      }
+    }
+  }
+  throw lastError;
 }
 
 export function detectVoiceNoteDeviceType(userAgent?: string): VoiceNoteDeviceType {
@@ -323,17 +388,21 @@ export async function uploadVoiceNoteToFirestore(params: {
 
   const parentPath = `${VOICE_NOTES_COLLECTION}/${noteId}`;
   try {
-    await setDoc(doc(db, VOICE_NOTES_COLLECTION, noteId), {
-      noteId,
-      title: cleanTitle,
-      mimeType,
-      durationSec: safeDurationSec,
-      sizeBytes,
-      chunkCount: slices.length,
-      deviceType,
-      createdAt: serverTimestamp(),
-      createdAtMs: nowMs,
-    });
+    await runWithRetryBackoff(
+      () =>
+        setDoc(doc(db!, VOICE_NOTES_COLLECTION, noteId), {
+          noteId,
+          title: cleanTitle,
+          mimeType,
+          durationSec: safeDurationSec,
+          sizeBytes,
+          chunkCount: slices.length,
+          deviceType,
+          createdAt: serverTimestamp(),
+          createdAtMs: nowMs,
+        }),
+      { treatAlreadyExistsAsSuccess: true },
+    );
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, parentPath);
   }
@@ -349,11 +418,15 @@ export async function uploadVoiceNoteToFirestore(params: {
         const base64Data = uint8ArrayToBase64(chunkBytes);
         const chunkPath = `${VOICE_NOTES_COLLECTION}/${noteId}/chunks/${slice.chunkId}`;
         try {
-          await setDoc(doc(db!, VOICE_NOTES_COLLECTION, noteId, 'chunks', slice.chunkId), {
-            index: slice.index,
-            data: base64Data,
-            createdAt: serverTimestamp(),
-          });
+          await runWithRetryBackoff(
+            () =>
+              setDoc(doc(db!, VOICE_NOTES_COLLECTION, noteId, 'chunks', slice.chunkId), {
+                index: slice.index,
+                data: base64Data,
+                createdAt: serverTimestamp(),
+              }),
+            { treatAlreadyExistsAsSuccess: true },
+          );
         } catch (error) {
           handleFirestoreError(error, OperationType.CREATE, chunkPath);
         }

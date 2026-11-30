@@ -18,8 +18,10 @@
  *    when connectivity returns after being offline.
  */
 
+const SW_BUILD_VERSION = 'dev';
 const CACHE_SHELL_PREFIX = 'morgan-shell-';
-const CACHE_SHELL_DEFAULT = 'morgan-shell-v6';
+const CACHE_SHELL_DEFAULT =
+  SW_BUILD_VERSION !== 'dev' ? `${CACHE_SHELL_PREFIX}${SW_BUILD_VERSION}` : 'morgan-shell-v6';
 const CACHE_IMAGES = 'morgan-images-v1';
 const CACHE_MEDIA = 'morgan-media-v1';
 const CACHE_FONTS = 'morgan-fonts-v1';
@@ -168,11 +170,19 @@ function classifyUrl(urlString, requestMode) {
 
   if (
     isSameOrigin &&
+    (lowerPath === '/sw.js' ||
+      lowerPath === '/precache-manifest.json' ||
+      lowerPath === '/offline-manifest.json' ||
+      lowerPath === '/manifest.webmanifest')
+  ) {
+    return 'manifest';
+  }
+
+  if (
+    isSameOrigin &&
     (lowerPath.startsWith('/assets/') ||
       lowerPath.endsWith('.js') ||
       lowerPath.endsWith('.css') ||
-      lowerPath.endsWith('.webmanifest') ||
-      lowerPath === '/precache-manifest.json' ||
       lowerPath === '/' ||
       lowerPath === '/index.html')
   ) {
@@ -711,9 +721,29 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     (async () => {
       try {
+        // Fetch fresh manifest on install so new JS/CSS shell bundles land in `morgan-shell-<version>`
+        // immediately while leaving `morgan-media-v1` (video + audio) 100% intact.
+        let shellUrls = [...CORE_INSTALL_ASSETS];
+        try {
+          const manifestRes = await fetch('/precache-manifest.json', { cache: 'no-store' });
+          if (manifestRes && manifestRes.ok) {
+            const metaCache = await caches.open(CACHE_META);
+            await metaCache.put('/precache-manifest.json', manifestRes.clone());
+            const manifest = await manifestRes.json();
+            if (manifest && typeof manifest.version === 'string' && manifest.version) {
+              activeShellCacheName = `${CACHE_SHELL_PREFIX}${manifest.version}`;
+            }
+            if (Array.isArray(manifest?.shellAssets) && manifest.shellAssets.length > 0) {
+              shellUrls = Array.from(new Set([...shellUrls, ...manifest.shellAssets]));
+            }
+          }
+        } catch {
+          // Offline install fallback to core shell list
+        }
+
         const shellCache = await caches.open(activeShellCacheName);
         await Promise.allSettled(
-          CORE_INSTALL_ASSETS.map((url) => fetchAndStoreUrl(shellCache, url)),
+          shellUrls.map((url) => fetchAndStoreUrl(shellCache, url)),
         );
       } catch {
         // Never block install
@@ -728,6 +758,8 @@ self.addEventListener('activate', (event) => {
     (async () => {
       try {
         const keys = await caches.keys();
+        // Clean only older shell caches (`morgan-shell-*`), preserving `morgan-media-v1`,
+        // `morgan-images-v1`, `morgan-fonts-v1`, and `morgan-meta-v1`.
         await Promise.all(
           keys
             .filter(
@@ -748,6 +780,11 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('message', (event) => {
   const data = event.data;
   if (!data || typeof data !== 'object') return;
+
+  if (data.type === 'SKIP_WAITING') {
+    event.waitUntil(self.skipWaiting());
+    return;
+  }
 
   if (data.type === 'START_PROACTIVE_PRECACHE') {
     heavyMediaPaused = false;
@@ -802,6 +839,30 @@ self.addEventListener('fetch', (event) => {
 
   const strategy = classifyUrl(request.url, request.mode);
   if (strategy === 'bypass') {
+    return;
+  }
+
+  // 0. SW script & PWA manifests: Always Network-First (no-store) so updates are detected immediately
+  if (strategy === 'manifest') {
+    event.respondWith(
+      (async () => {
+        try {
+          const fresh = await fetch(request, { cache: 'no-store' });
+          if (fresh && fresh.ok) {
+            const metaCache = await caches.open(CACHE_META);
+            await metaCache.put(request, fresh.clone());
+          }
+          return fresh;
+        } catch {
+          const metaCache = await caches.open(CACHE_META);
+          const cachedMeta = await metaCache.match(request, { ignoreSearch: true });
+          if (cachedMeta) return cachedMeta;
+          const anyCached = await caches.match(request, { ignoreSearch: true });
+          if (anyCached) return anyCached;
+          return new Response('', { status: 503 });
+        }
+      })(),
+    );
     return;
   }
 

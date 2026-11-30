@@ -21,10 +21,13 @@ import {
   resumeBgmAfterVoiceActivity,
 } from '../utils/musicSynth';
 import { enqueueOfflineVoiceNote } from '../utils/offlineQueue';
+import { setPwaUpdateBusy } from '../utils/offlinePrecache';
 import { isNetworkOrOfflineError } from '../utils/offlineSyncCore';
 import { playUiSfx } from '../utils/uiSoundEngine';
 import {
+  VOICE_NOTE_AUDIO_BITRATE,
   VOICE_NOTE_MAX_TITLE_LEN,
+  VOICE_NOTE_STUDIO_AUDIO_CONSTRAINTS,
   appendLocalSentVoiceNote,
   createVoiceNoteId,
   detectVoiceNoteDeviceType,
@@ -85,6 +88,7 @@ export function DeveloperVoiceNoteSection() {
   const [copiedLink, setCopiedLink] = useState(false);
 
   const [deliveredReceipt, setDeliveredReceipt] = useState<LocalSentVoiceNoteReceipt | null>(null);
+  const [deliveredQueuedOffline, setDeliveredQueuedOffline] = useState(false);
   const [sentHistory, setSentHistory] = useState<LocalSentVoiceNoteReceipt[]>(() =>
     readLocalSentVoiceNotes(),
   );
@@ -102,6 +106,14 @@ export function DeveloperVoiceNoteSection() {
   const previewAudioRef = useRef<HTMLAudioElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const isBusy = phase === 'recording' || phase === 'paused' || phase === 'uploading';
+    setPwaUpdateBusy('voice_note_recording', isBusy);
+    return () => {
+      setPwaUpdateBusy('voice_note_recording', false);
+    };
+  }, [phase]);
 
   const stopWaveformLoop = useCallback(() => {
     if (waveRafRef.current !== null) {
@@ -255,20 +267,42 @@ export function DeveloperVoiceNoteSection() {
     pauseBgmForVoiceActivity('voice_note_record');
 
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      let stream: MediaStream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: VOICE_NOTE_STUDIO_AUDIO_CONSTRAINTS,
+        });
+      } catch (constraintErr) {
+        const errName = constraintErr instanceof Error ? constraintErr.name : '';
+        if (
+          errName === 'NotAllowedError' ||
+          errName === 'PermissionDeniedError' ||
+          errName === 'NotFoundError'
+        ) {
+          throw constraintErr;
+        }
+        // Automatic graceful fallback for OverconstrainedError or strict mobile WebViews
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      }
       mediaStreamRef.current = stream;
 
       const mimeType = pickBestSupportedAudioMimeType();
-      const options: MediaRecorderOptions = { audioBitsPerSecond: 24000 };
+      const studioOptions: MediaRecorderOptions = {
+        audioBitsPerSecond: VOICE_NOTE_AUDIO_BITRATE,
+      };
       if (mimeType) {
-        options.mimeType = mimeType;
+        studioOptions.mimeType = mimeType;
       }
 
       let recorder: MediaRecorder;
       try {
-        recorder = new MediaRecorder(stream, options);
+        recorder = new MediaRecorder(stream, studioOptions);
       } catch {
-        recorder = new MediaRecorder(stream);
+        try {
+          recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        } catch {
+          recorder = new MediaRecorder(stream);
+        }
       }
 
       chunksRef.current = [];
@@ -467,6 +501,7 @@ export function DeveloperVoiceNoteSection() {
       const updatedHistory = appendLocalSentVoiceNote(receipt);
       setSentHistory(updatedHistory);
       setDeliveredReceipt(receipt);
+      setDeliveredQueuedOffline(queuedOffline);
       setRecordedBlob(null);
       revokePreviewUrl();
       setTitle('');
@@ -553,7 +588,10 @@ export function DeveloperVoiceNoteSection() {
       finalizeVoiceNoteSuccess(receipt, uploaded.chunkCount, false);
     } catch (err) {
       const isOnlineNow = typeof navigator !== 'undefined' ? navigator.onLine : true;
-      if (isNetworkOrOfflineError(err, isOnlineNow)) {
+      const rawMsg = err instanceof Error ? err.message : '';
+      const isValidationError =
+        rawMsg.includes('larger than 72 MB') || rawMsg.includes('Recording is empty');
+      if (!isValidationError && (isNetworkOrOfflineError(err, isOnlineNow) || !rawMsg.includes('permission'))) {
         try {
           await queueVoiceNoteOffline();
           return;
@@ -623,6 +661,15 @@ export function DeveloperVoiceNoteSection() {
           <p className="mx-auto mt-1.5 max-w-[46ch] text-[length:var(--text-sub)] leading-relaxed text-[#6E4573]">
             Say whatever you want in your own voice. Talk for 10 seconds or an entire hour with zero time limit.
           </p>
+          <div className="mt-2.5 flex justify-center">
+            <span
+              data-testid="voice-note-hd-badge"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E6C7F5] bg-white/85 px-3.5 py-1 text-[11.5px] font-bold text-[#7A3586] shadow-2xs"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-[#D94B7D]" aria-hidden="true" />
+              <span>HD Audio · Crystal Clear 🎙️</span>
+            </span>
+          </div>
         </header>
 
         {/* Main Interactive Stage */}
@@ -835,7 +882,7 @@ export function DeveloperVoiceNoteSection() {
                   className="space-y-1.5 rounded-xl border border-[#F0D6A0] bg-[#FFFBF1] px-3.5 py-3"
                 >
                   <div className="flex items-center justify-between text-[12px] font-bold text-[#8A5620]">
-                    <span>Sending voice note · {uploadPct}% ✨</span>
+                    <span>Uploading HD voice note · {uploadPct}% ✨</span>
                     <span className="tabular-nums">{uploadPct}%</span>
                   </div>
                   <div className="h-2 w-full overflow-hidden rounded-full bg-[#F5E7C8]">
@@ -890,7 +937,11 @@ export function DeveloperVoiceNoteSection() {
             >
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E6B85C]/65 bg-[#FFF9EB] px-4 py-1 text-[12px] font-bold text-[#8E5B1E] shadow-2xs">
                 <Check className="h-3.5 w-3.5 text-[#D94B7D]" aria-hidden="true" />
-                <span>Delivered to Developer ✨</span>
+                <span>
+                  {deliveredQueuedOffline
+                    ? 'Saved Safely on Your Device ✨'
+                    : 'Delivered to Developer ✨'}
+                </span>
               </span>
 
               <h3 className="font-display mt-3 text-[clamp(19px,2.8vw,24px)] font-semibold text-[#3A1233]">
@@ -902,8 +953,13 @@ export function DeveloperVoiceNoteSection() {
                 {formatAudioFileSize(deliveredReceipt.sizeBytes)} · {deliveredReceipt.sentAtIST}
               </p>
 
-              <p className="mx-auto mt-2 max-w-[40ch] text-[12.5px] leading-relaxed text-[#7D4F78]">
-                Stored privately for adinomide to listen anytime. Thank you for leaving your voice here.
+              <p
+                data-testid="voice-note-delivered-message"
+                className="mx-auto mt-2 max-w-[42ch] text-[12.5px] leading-relaxed text-[#7D4F78]"
+              >
+                {deliveredQueuedOffline
+                  ? 'Saved safely on your device! It will send automatically as soon as you are back online ✨'
+                  : 'Stored privately for adinomide to listen anytime. Thank you for leaving your voice here.'}
               </p>
 
               <button

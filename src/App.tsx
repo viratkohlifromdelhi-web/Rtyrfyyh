@@ -6,7 +6,7 @@ import { HeroSection } from './components/HeroSection';
 import { MidnightLockOverlay } from './components/MidnightLockOverlay';
 import { OfflineStatusPill } from './components/OfflineStatusPill';
 import { PreMidnightShow } from './components/PreMidnightShow';
-import { parsePreviewFinaleParam } from './utils/preMidnightShow';
+import { parsePreviewFinaleParam, type PreMidnightStartSec } from './utils/preMidnightShow';
 import { SparkleRainCanvas } from './components/SparkleRainCanvas';
 import {
   TheatreIntroOverlay,
@@ -62,6 +62,7 @@ import {
 import {
   pauseHeavyOfflinePrecache,
   resumeHeavyOfflinePrecache,
+  setPwaUpdateBusy,
 } from './utils/offlinePrecache';
 import { usePWAInstall } from './utils/pwaInstall';
 import {
@@ -368,13 +369,22 @@ function BirthdayWebsiteShell() {
   // Pause heavy SW media precaching during Stage 2 video startup so 100% bandwidth serves video first;
   // resumes automatically once smooth playback confirms or Stage 2 ends.
   useEffect(() => {
-    if (showIntro && stage === 'intro') {
+    const isIntroBusy = showIntro && stage === 'intro';
+    setPwaUpdateBusy('stage2_intro_video', isIntroBusy);
+    setPwaUpdateBusy('stage3_origin_story', stage === 'origin_story');
+
+    if (isIntroBusy) {
       pauseHeavyOfflinePrecache();
       return () => {
+        setPwaUpdateBusy('stage2_intro_video', false);
         resumeHeavyOfflinePrecache();
       };
     }
     resumeHeavyOfflinePrecache();
+    return () => {
+      setPwaUpdateBusy('stage2_intro_video', false);
+      setPwaUpdateBusy('stage3_origin_story', false);
+    };
   }, [showIntro, stage]);
 
   const handleVideoSmoothPlayback = useCallback(() => {
@@ -1207,7 +1217,7 @@ export default function App() {
   const [showOwnerDashboard, setShowOwnerDashboard] = useState<boolean>(
     () => typeof window !== 'undefined' && isInsightsQuery(window.location.search),
   );
-  const [previewFinaleStartSec, setPreviewFinaleStartSec] = useState<120 | 30 | null>(() => {
+  const [previewFinaleStartSec, setPreviewFinaleStartSec] = useState<PreMidnightStartSec | null>(() => {
     if (typeof window === 'undefined') return null;
     return parsePreviewFinaleParam(window.location.search)?.startRemainingSec ?? null;
   });
@@ -1239,7 +1249,7 @@ export default function App() {
     setShowOwnerDashboard(false);
   }, []);
 
-  const handlePreviewMidnightShow = useCallback((startSec: 120 | 30) => {
+  const handlePreviewMidnightShow = useCallback((startSec: PreMidnightStartSec) => {
     setPreviewReturnToAdmin(true);
     setShowOwnerDashboard(false);
     setPreviewFinaleStartSec(startSec);
