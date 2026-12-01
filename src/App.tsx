@@ -6,7 +6,9 @@ import { HeroSection } from './components/HeroSection';
 import { MidnightLockOverlay } from './components/MidnightLockOverlay';
 import { OfflineStatusPill } from './components/OfflineStatusPill';
 import { PreMidnightShow } from './components/PreMidnightShow';
+import { ScrapbookTransition } from './components/ScrapbookTransition';
 import { parsePreviewFinaleParam, type PreMidnightStartSec } from './utils/preMidnightShow';
+import { parsePreviewScrapbookParam } from './utils/scrapbookTimeline';
 import { SparkleRainCanvas } from './components/SparkleRainCanvas';
 import {
   TheatreIntroOverlay,
@@ -162,7 +164,7 @@ const ModinoPet = lazy(() =>
 const loadOriginStoryPlay = () => import('./components/originStory/OriginStoryPlay');
 const OriginStoryPlay = lazy(loadOriginStoryPlay);
 
-type ExperienceStage = 'intro' | 'origin_story' | 'main';
+type ExperienceStage = 'intro' | 'origin_story' | 'scrapbook' | 'main';
 
 function SectionPlaceholder({ id, minHeight }: { id?: string; minHeight: number }) {
   return (
@@ -181,20 +183,30 @@ function shouldSkipIntroFromQuery(): boolean {
   return params.get('autostart') === '1';
 }
 
-function BirthdayWebsiteShell() {
+function BirthdayWebsiteShell({
+  initialPreviewScrapbook = false,
+}: {
+  initialPreviewScrapbook?: boolean;
+}) {
   const confettiRef = useRef<ConfettiCanvasHandle | null>(null);
   const theatreOverlayRef = useRef<TheatreIntroOverlayHandle | null>(null);
   const cancelWarmupRef = useRef<(() => void) | null>(null);
 
   const initialBypassIntro = shouldSkipIntroFromQuery();
-  const [stage, setStage] = useState<ExperienceStage>(() =>
-    initialBypassIntro ? 'main' : 'intro',
-  );
-  const stageRef = useRef<ExperienceStage>(initialBypassIntro ? 'main' : 'intro');
-  const [showIntro, setShowIntro] = useState<boolean>(() => !initialBypassIntro);
+  const startInScrapbook = initialPreviewScrapbook && !initialBypassIntro;
+  const initialStage: ExperienceStage = startInScrapbook
+    ? 'scrapbook'
+    : initialBypassIntro
+      ? 'main'
+      : 'intro';
+  const [stage, setStage] = useState<ExperienceStage>(initialStage);
+  const stageRef = useRef<ExperienceStage>(initialStage);
+  const [showIntro, setShowIntro] = useState<boolean>(() => !initialBypassIntro && !startInScrapbook);
   const [showOriginStory, setShowOriginStory] = useState<boolean>(false);
+  const [showScrapbook, setShowScrapbook] = useState<boolean>(() => startInScrapbook);
   const [introRunId, setIntroRunId] = useState(0);
   const [originStoryRunId, setOriginStoryRunId] = useState(0);
+  const [scrapbookRunId, setScrapbookRunId] = useState(0);
   const [siteRevealed, setSiteRevealed] = useState<boolean>(() => initialBypassIntro);
   const [visualExitDone, setVisualExitDone] = useState<boolean>(() => initialBypassIntro);
   const [curtainCompletedAtMs, setCurtainCompletedAtMs] = useState<number | null>(() =>
@@ -204,7 +216,7 @@ function BirthdayWebsiteShell() {
     () => initialBypassIntro,
   );
   const [shouldPreMountMain, setShouldPreMountMain] = useState<boolean>(
-    () => initialBypassIntro,
+    () => initialBypassIntro || startInScrapbook,
   );
   const [bridgeTransition, setBridgeTransition] = useState<{
     mode: StageBridgeMode;
@@ -212,6 +224,7 @@ function BirthdayWebsiteShell() {
   } | null>(null);
   const enteredOriginForRunRef = useRef(false);
   const originExitHandledRef = useRef(false);
+  const scrapbookExitHandledRef = useRef(false);
   const originStoryModeRef = useRef<'pipeline' | 'replay'>('pipeline');
   const wasMusicPlayingBeforeReplayRef = useRef(false);
   const savedReplayScrollYRef = useRef(0);
@@ -321,7 +334,11 @@ function BirthdayWebsiteShell() {
   // Immediately unlocks & resets scrollY = 0 on Stage 4 interactive entry so Backstory sticky stays unbroken.
   const isIntroVisualActiveForLock = showIntro && stage === 'intro';
   const isMainStageInteractive =
-    stage === 'main' && siteRevealed && !isIntroVisualActiveForLock && !showOriginStory;
+    stage === 'main' &&
+    siteRevealed &&
+    !isIntroVisualActiveForLock &&
+    !showOriginStory &&
+    !showScrapbook;
   const isStageScrollLocked = !isMainStageInteractive || bridgeTransition !== null;
 
   useEffect(() => {
@@ -377,7 +394,7 @@ function BirthdayWebsiteShell() {
   useEffect(() => {
     const isIntroBusy = showIntro && stage === 'intro';
     setPwaUpdateBusy('stage2_intro_video', isIntroBusy);
-    setPwaUpdateBusy('stage3_origin_story', stage === 'origin_story');
+    setPwaUpdateBusy('stage3_origin_story', stage === 'origin_story' || stage === 'scrapbook');
 
     if (isIntroBusy) {
       pauseHeavyOfflinePrecache();
@@ -622,8 +639,32 @@ function BirthdayWebsiteShell() {
         return;
       }
 
-      // Pipeline Mode (Initial Watch): 1850ms 3-Beat Rose-Cream & Champagne-Gold Silk Curtain Reveal
-      // Synchronously prime AudioContext + <audio> inside the user gesture before the +280ms fade-in timer
+      // Pipeline Mode (Initial Watch): Stage 3 -> Stage 3.5 (14.8s Animated Scrapbook Finale) -> Stage 4
+      setShouldPreMountMain(true);
+      scrapbookExitHandledRef.current = false;
+      stageRef.current = 'scrapbook';
+      setShowOriginStory(false);
+      setStage('scrapbook');
+      setScrapbookRunId((n) => n + 1);
+      setShowScrapbook(true);
+      try {
+        trackEvent('scrapbook_started', 'Stage 3.5 Scrapbook Finale');
+      } catch {
+        // silent analytics fallback
+      }
+    },
+    [clearBridgeTimers, scheduleBridgeTimer],
+  );
+
+  const finishScrapbook = useCallback(
+    (outcome: { kind: 'completed' } | { kind: 'skipped'; skippedAtMs: number }) => {
+      if (scrapbookExitHandledRef.current) return;
+      scrapbookExitHandledRef.current = true;
+      clearBridgeTimers();
+
+      // Defensive audio stop for any trailing intro video
+      theatreOverlayRef.current?.interruptTrailingAudio(STAGE3_AUDIO_INTERRUPT_FADE_MS);
+
       try {
         soundEngine.unlock();
         bgMusicPlayer.primeForGesturePlayback();
@@ -636,57 +677,35 @@ function BirthdayWebsiteShell() {
         // silent haptic fallback
       }
 
-      setShouldPreMountMain(true);
-      const reducedMotion =
-        typeof window !== 'undefined' &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-      if (reducedMotion) {
-        setBridgeTransition({ mode: 'reduced', phase: 'gather' });
-
-        scheduleBridgeTimer(() => {
-          stageRef.current = 'main';
-          setShowOriginStory(false);
-          setStage('main');
-          setSiteRevealed(true);
-          setHasReachedMainStage(true);
-          try {
-            window.scrollTo(0, 0);
-          } catch {
-            // silent
-          }
-          setBridgeTransition({ mode: 'reduced', phase: 'parting' });
-
-          try {
-            void bgMusicPlayer
-              .autoplayAfterIntro(STAGE3_TO_MAIN_TIMING.musicFadeInMs)
-              .then((started) => {
-                if (started) {
-                  try {
-                    trackEvent('music_autoplay_started', 'Background Music Autoplay');
-                  } catch {
-                    // silent
-                  }
-                }
-              });
-          } catch {
-            // silent
-          }
-        }, STAGE3_TO_MAIN_TIMING.reducedMotionSwapMs);
-
-        scheduleBridgeTimer(() => {
-          setVisualExitDone(true);
-          setBridgeTransition(null);
-          setCurtainCompletedAtMs(Date.now());
-        }, STAGE3_TO_MAIN_TIMING.reducedMotionTotalMs);
-        return;
+      try {
+        if (outcome.kind === 'completed') {
+          trackEvent('scrapbook_completed', 'Stage 3.5 Scrapbook Finale', { durationMs: 14800 });
+        } else {
+          trackEvent('scrapbook_skipped', 'Stage 3.5 Scrapbook Finale', {
+            skippedAtMs: Math.round(outcome.skippedAtMs),
+          });
+        }
+      } catch {
+        // silent analytics fallback
       }
 
-      // Beat 1 (0ms -> 380ms): Warm Luminescent Veil gathers while OriginStoryPlay gently zooms forward
-      setBridgeTransition({ mode: 'curtain', phase: 'gather' });
+      setShouldPreMountMain(true);
+      stageRef.current = 'main';
+      setShowScrapbook(false);
+      setStage('main');
+      setSiteRevealed(true);
+      setVisualExitDone(true);
+      setHasReachedMainStage(true);
+      setBridgeTransition(null);
+      setCurtainCompletedAtMs(Date.now());
 
-      // +280ms: Milky - Just The Way You Are starts smoothly (0 -> targetVolume over 750ms)
+      try {
+        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      } catch {
+        // silent
+      }
+
+      // Let Stage 4's existing BGM (Milky Classic / Remix) take over cleanly on Stage 4 entry
       scheduleBridgeTimer(() => {
         try {
           void bgMusicPlayer
@@ -703,41 +722,25 @@ function BirthdayWebsiteShell() {
         } catch {
           // autoplay safety fallback
         }
-      }, STAGE3_TO_MAIN_TIMING.musicStartMs);
+      }, 120);
 
-      // +360ms: Unmount OriginStoryPlay, scroll cleanly to top: 0, activate pre-painted Main Page behind veil
-      scheduleBridgeTimer(() => {
-        stageRef.current = 'main';
-        setShowOriginStory(false);
-        setStage('main');
-        setSiteRevealed(true);
-        setVisualExitDone(false);
-        setHasReachedMainStage(true);
-        try {
-          window.scrollTo(0, 0);
-        } catch {
-          // silent
-        }
-      }, STAGE3_TO_MAIN_TIMING.stageSwapMs);
-
-      // Beat 2 (+380ms -> +1780ms): Dual feathered Rose-Cream & Champagne-Gold Silk Curtains glide apart
-      scheduleBridgeTimer(() => {
-        setBridgeTransition({ mode: 'curtain', phase: 'parting' });
-      }, STAGE3_TO_MAIN_TIMING.curtainPartStartMs);
-
-      // +950ms: Main Page Welcome Confetti cannons fire cleanly as curtains clear center Hero
+      // Welcome confetti cannons right as Stage 4 opens
       scheduleBridgeTimer(() => {
         confettiRef.current?.fireCannons();
-      }, STAGE3_TO_MAIN_TIMING.confettiBurstMs);
-
-      // Beat 3 (+1850ms): Curtain overlay unmounts cleanly from DOM; Hero settle transform clears & Modino 2.0s post-curtain countdown starts
-      scheduleBridgeTimer(() => {
-        setVisualExitDone(true);
-        setBridgeTransition(null);
-        setCurtainCompletedAtMs(Date.now());
-      }, STAGE3_TO_MAIN_TIMING.totalDurationMs);
+      }, 180);
     },
     [clearBridgeTimers, scheduleBridgeTimer],
+  );
+
+  const handleScrapbookComplete = useCallback(() => {
+    finishScrapbook({ kind: 'completed' });
+  }, [finishScrapbook]);
+
+  const handleScrapbookSkip = useCallback(
+    (skippedAtMs: number) => {
+      finishScrapbook({ kind: 'skipped', skippedAtMs });
+    },
+    [finishScrapbook],
   );
 
   const handleOriginStoryComplete = useCallback(() => {
@@ -798,9 +801,11 @@ function BirthdayWebsiteShell() {
     window.scrollTo({ top: 0, behavior: 'instant' });
     enteredOriginForRunRef.current = false;
     originExitHandledRef.current = false;
+    scrapbookExitHandledRef.current = false;
     stageRef.current = 'intro';
     setStage('intro');
     setShowOriginStory(false);
+    setShowScrapbook(false);
     setSiteRevealed(false);
     setVisualExitDone(false);
     setCurtainCompletedAtMs(null);
@@ -874,7 +879,8 @@ function BirthdayWebsiteShell() {
 
   // Pause background floating sparkles & 1s ticking timers while Stage 2 (Intro visual) or Stage 3 (Origin Story) owns the screen
   const isIntroVisualActive = showIntro && stage === 'intro';
-  const isMainStageActive = stage === 'main' && siteRevealed && !isIntroVisualActive && !showOriginStory;
+  const isMainStageActive =
+    stage === 'main' && siteRevealed && !isIntroVisualActive && !showOriginStory && !showScrapbook;
   const pauseBackgroundWork = !isMainStageActive;
   const suppressSparkleRain =
     pauseBackgroundWork ||
@@ -918,6 +924,14 @@ function BirthdayWebsiteShell() {
             onInterruptIntroAudio={handleInterruptIntroAudio}
           />
         </Suspense>
+      )}
+
+      {showScrapbook && (
+        <ScrapbookTransition
+          key={scrapbookRunId}
+          onComplete={handleScrapbookComplete}
+          onSkip={handleScrapbookSkip}
+        />
       )}
 
       {bridgeTransition && (
@@ -1219,6 +1233,7 @@ function BirthdayWebsiteShell() {
             isBlockedByOverlay={
               isIntroVisualActive ||
               showOriginStory ||
+              showScrapbook ||
               bridgeTransition !== null ||
               isPhotoLightboxOpen ||
               isCaseFileLightboxOpen ||
@@ -1246,9 +1261,12 @@ export default function App() {
     if (typeof window === 'undefined') return null;
     return parsePreviewFinaleParam(window.location.search)?.startRemainingSec ?? null;
   });
+  const [initialPreviewScrapbook] = useState<boolean>(
+    () => typeof window !== 'undefined' && parsePreviewScrapbookParam(window.location.search),
+  );
   const [previewReturnToAdmin, setPreviewReturnToAdmin] = useState(false);
-  const [isMidnightLocked, setIsMidnightLocked] = useState<boolean>(() =>
-    shouldShowMidnightLock(Date.now()),
+  const [isMidnightLocked, setIsMidnightLocked] = useState<boolean>(
+    () => !initialPreviewScrapbook && shouldShowMidnightLock(Date.now()),
   );
 
   useEffect(() => {
@@ -1371,5 +1389,5 @@ export default function App() {
     );
   }
 
-  return <BirthdayWebsiteShell />;
+  return <BirthdayWebsiteShell initialPreviewScrapbook={initialPreviewScrapbook} />;
 }
