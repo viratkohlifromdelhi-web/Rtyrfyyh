@@ -1,71 +1,88 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type KeyboardEvent, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { SCRAPBOOK_COPY, playDigicamShutterTick } from '../utils/scrapbookTimeline';
 import {
-  SCRAPBOOK_AUDIO_SRC,
-  SCRAPBOOK_COPY,
-  SCRAPBOOK_SCENE_MARKS,
-  SCRAPBOOK_TOTAL_DURATION_MS,
-  computeScrapbookFrame,
-  playDigicamShutterTick,
-} from '../utils/scrapbookTimeline';
+  SCRAPBOOK_BE_MY_BABY_CUE_SEC,
+  SCRAPBOOK_SKIP_HANDOFF_CROSSFADE_MS,
+  computeScrapbookSyncedTimeSec,
+} from '../utils/bgmMixer';
+import { bgMusicPlayer } from '../utils/musicSynth';
 import { soundEngine } from '../utils/soundEngine';
 import { haptics } from '../utils/haptics';
 import {
+  SCRAPBOOK_215_DURATION_MS,
+  SCRAPBOOK_215_MARKS,
+  SCRAPBOOK_CANON_INTERVAL_MS,
   SCRAPBOOK_CANON_PHOTOS,
   SCRAPBOOK_EXIT_CROSSFADE_MS,
   ScrapbookStageLayers,
   computeCanonSlotState,
+  computeRelaxedScrapbookFrame,
   cubicBezierEaseOut,
 } from './scrapbook/ScrapbookArt';
 
+const HOLD_PAUSE_THRESHOLD_MS = 165;
+const CANON_TAP_PULSE_MS = 170;
+const CANON_TAP_MAX_MOVE_PX = 22;
+
 interface ScrapbookTransitionProps {
-  /** Called once the 14.8s scrapbook finishes (or after skip fade-out) to open Stage 4. */
+  /** Called once the 21.5s scrapbook finishes (or after skip fade-out) to open Stage 4. */
   onComplete: () => void;
   /** Called when the user explicitly taps Skip ✨ after 3.5s. */
   onSkip?: (skippedAtMs: number) => void;
 }
 
-const TARGET_AUDIO_VOLUME = 0.85;
-
 export function ScrapbookTransition({ onComplete, onSkip }: ScrapbookTransitionProps) {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [skipFadeOpacity, setSkipFadeOpacity] = useState(0);
   const [needsSoundTap, setNeedsSoundTap] = useState(false);
+  const [isHoldPaused, setIsHoldPaused] = useState(false);
+  const [canonTapPulse, setCanonTapPulse] = useState(0);
 
-  const audioRef = useRef<HTMLAudioElement | null>(null);
   const elapsedMsRef = useRef(0);
+  const audioStartedPerfRef = useRef<number>(0);
   const needsSoundTapRef = useRef(false);
-  const startedAtRef = useRef<number | null>(null);
+  const isHoldPausedRef = useRef(false);
+  const lastRafTsRef = useRef<number | null>(null);
   const rafIdRef = useRef<number | null>(null);
-  const skipFadeRafRef = useRef<number | null>(null);
   const completedRef = useRef(false);
   const skippingRef = useRef(false);
+  const handedOffRef = useRef(false);
   const skipFadeTimerRef = useRef<number | null>(null);
   const lastPhotoSlotRef = useRef<number>(-1);
   const onCompleteRef = useRef(onComplete);
   const onSkipRef = useRef(onSkip);
+
+  // Press-and-hold & Canon quick-tap refs
+  const holdTimerRef = useRef<number | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
+  const pressOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const pressedCanonRef = useRef(false);
+  const canonTapPulseStartRef = useRef<number | null>(null);
 
   useEffect(() => {
     onCompleteRef.current = onComplete;
     onSkipRef.current = onSkip;
   }, [onComplete, onSkip]);
 
-  const stopAudioImmediately = useCallback(() => {
-    if (skipFadeRafRef.current !== null) {
-      window.cancelAnimationFrame(skipFadeRafRef.current);
-      skipFadeRafRef.current = null;
-    }
-    const audio = audioRef.current;
-    if (!audio) return;
-    try {
-      audio.pause();
-      audio.volume = 0;
-      audio.currentTime = 0;
-    } catch {
-      // silent cleanup fallback
+  const clearHoldTimer = useCallback(() => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
     }
   }, []);
 
-  // Preload all 5 exact Canon digicam photos immediately on mount for instant 800ms swaps
+  const releaseHoldPause = useCallback(() => {
+    clearHoldTimer();
+    activePointerIdRef.current = null;
+    pressedCanonRef.current = false;
+    if (isHoldPausedRef.current) {
+      isHoldPausedRef.current = false;
+      setIsHoldPaused(false);
+      lastRafTsRef.current = null;
+    }
+  }, [clearHoldTimer]);
+
+  // Preload all 5 exact Canon digicam photos immediately on mount for instant 1.4s swaps
   useEffect(() => {
     SCRAPBOOK_CANON_PHOTOS.forEach((photo) => {
       try {
@@ -78,110 +95,106 @@ export function ScrapbookTransition({ onComplete, onSkip }: ScrapbookTransitionP
     });
   }, []);
 
-  // Synced audio playback (/3f0dce1d-8e43-41a0-88d7-b4a2bca422b3.mp3) with unmuted autoplay attempt + Tap for Sound fallback
+  // Shared Deck C playback (/The Ronettes - Be My Baby.mp3 cued strictly at 1:07 / 67.0s)
+  // Plays continuously even during press-and-hold pause and crossfades smoothly into Stage 4.
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
     let cancelled = false;
+    handedOffRef.current = false;
     needsSoundTapRef.current = false;
     setNeedsSoundTap(false);
+    audioStartedPerfRef.current = performance.now();
 
-    try {
-      audio.currentTime = 0;
-      audio.muted = false;
-      audio.volume = TARGET_AUDIO_VOLUME;
-      const playPromise = audio.play();
-      if (playPromise && typeof playPromise.then === 'function') {
-        void playPromise.catch(() => {
-          if (cancelled || completedRef.current || skippingRef.current) return;
+    void bgMusicPlayer
+      .startScrapbookSoundtrack(SCRAPBOOK_BE_MY_BABY_CUE_SEC)
+      .then((started) => {
+        if (cancelled || completedRef.current || skippingRef.current) return;
+        if (!started) {
           needsSoundTapRef.current = true;
           setNeedsSoundTap(true);
-        });
-      }
-    } catch {
-      needsSoundTapRef.current = true;
-      setNeedsSoundTap(true);
-    }
+        }
+      });
 
     const handleVisibilityChange = () => {
-      const el = audioRef.current;
-      if (!el) return;
+      if (completedRef.current || skippingRef.current || handedOffRef.current) return;
       if (document.hidden) {
-        try {
-          el.pause();
-        } catch {
-          // silent
-        }
+        releaseHoldPause();
+        bgMusicPlayer.pauseScrapbookSoundtrackForHidden();
         return;
       }
-      if (!completedRef.current && !skippingRef.current && !needsSoundTapRef.current) {
-        try {
-          const targetSec = Math.max(0, elapsedMsRef.current / 1000);
-          if (Number.isFinite(el.duration) && targetSec < el.duration) {
-            el.currentTime = targetSec;
+      lastRafTsRef.current = null;
+      if (!needsSoundTapRef.current) {
+        const audioElapsedMs = Math.max(0, performance.now() - audioStartedPerfRef.current);
+        const syncedSec = computeScrapbookSyncedTimeSec(audioElapsedMs);
+        void bgMusicPlayer.resumeScrapbookSoundtrackAfterVisible(syncedSec).then((resumed) => {
+          if (!cancelled && !resumed && !completedRef.current && !skippingRef.current) {
+            needsSoundTapRef.current = true;
+            setNeedsSoundTap(true);
           }
-          void el.play().catch(() => {
-            if (!cancelled) {
-              needsSoundTapRef.current = true;
-              setNeedsSoundTap(true);
-            }
-          });
-        } catch {
-          // silent
-        }
+        });
       }
     };
 
+    const handleWindowBlur = () => {
+      releaseHoldPause();
+    };
+
     document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', handleWindowBlur);
 
     return () => {
       cancelled = true;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      stopAudioImmediately();
+      window.removeEventListener('blur', handleWindowBlur);
+      releaseHoldPause();
+      // Only stop Deck C if unmounted abnormally without handing off into Stage 4's crossfade
+      if (!handedOffRef.current) {
+        bgMusicPlayer.stopScrapbookSoundtrack();
+      }
     };
-  }, [stopAudioImmediately]);
+  }, [releaseHoldPause]);
 
-  // Single 60-120fps requestAnimationFrame timeline clock (0ms -> 14800ms) + final 350ms audio fade-out
+  // Single 60-120fps delta-accumulated requestAnimationFrame timeline clock (0ms -> 21500ms)
+  // Delta accumulation allows smooth hold-to-pause and instant Canon tap jumps without drift.
   useEffect(() => {
-    startedAtRef.current = null;
+    lastRafTsRef.current = null;
     completedRef.current = false;
     skippingRef.current = false;
+    isHoldPausedRef.current = false;
     lastPhotoSlotRef.current = -1;
     elapsedMsRef.current = 0;
 
-    const audioFadeStartMs = SCRAPBOOK_TOTAL_DURATION_MS - SCRAPBOOK_EXIT_CROSSFADE_MS;
-
     const tick = (now: number) => {
       if (completedRef.current || skippingRef.current) return;
-      if (startedAtRef.current === null) {
-        startedAtRef.current = now;
+
+      if (lastRafTsRef.current === null) {
+        lastRafTsRef.current = now;
       }
+      const deltaMs = Math.min(80, Math.max(0, now - lastRafTsRef.current));
+      lastRafTsRef.current = now;
 
-      const nextElapsed = Math.max(0, now - startedAtRef.current);
-      const clampedElapsed = Math.min(SCRAPBOOK_TOTAL_DURATION_MS, nextElapsed);
-      elapsedMsRef.current = clampedElapsed;
-      setElapsedMs(clampedElapsed);
-
-      // Smooth 500ms audio fade-out synced with the Stage 4 crossfade (14.3s -> 14.8s)
-      const audio = audioRef.current;
-      if (audio && !audio.paused && clampedElapsed >= audioFadeStartMs) {
-        const remainingRatio = Math.max(
-          0,
-          (SCRAPBOOK_TOTAL_DURATION_MS - clampedElapsed) / SCRAPBOOK_EXIT_CROSSFADE_MS,
-        );
-        try {
-          audio.volume = TARGET_AUDIO_VOLUME * remainingRatio;
-        } catch {
-          // silent
+      // Update Canon shutter-tap micro-pulse if active
+      if (canonTapPulseStartRef.current !== null) {
+        const pulseElapsed = Math.max(0, now - canonTapPulseStartRef.current);
+        if (pulseElapsed >= CANON_TAP_PULSE_MS) {
+          canonTapPulseStartRef.current = null;
+          setCanonTapPulse(0);
+        } else {
+          setCanonTapPulse(pulseElapsed / CANON_TAP_PULSE_MS);
         }
       }
 
-      if (nextElapsed >= SCRAPBOOK_TOTAL_DURATION_MS) {
-        completedRef.current = true;
-        stopAudioImmediately();
-        onCompleteRef.current();
-        return;
+      if (!isHoldPausedRef.current) {
+        const nextElapsed = Math.min(SCRAPBOOK_215_DURATION_MS, elapsedMsRef.current + deltaMs);
+        elapsedMsRef.current = nextElapsed;
+        setElapsedMs(nextElapsed);
+
+        if (nextElapsed >= SCRAPBOOK_215_DURATION_MS) {
+          completedRef.current = true;
+          handedOffRef.current = true;
+          clearHoldTimer();
+          onCompleteRef.current();
+          return;
+        }
       }
 
       rafIdRef.current = window.requestAnimationFrame(tick);
@@ -198,21 +211,18 @@ export function ScrapbookTransition({ onComplete, onSkip }: ScrapbookTransitionP
         window.clearTimeout(skipFadeTimerRef.current);
         skipFadeTimerRef.current = null;
       }
-      if (skipFadeRafRef.current !== null) {
-        window.cancelAnimationFrame(skipFadeRafRef.current);
-        skipFadeRafRef.current = null;
-      }
+      clearHoldTimer();
     };
-  }, [stopAudioImmediately]);
+  }, [clearHoldTimer]);
 
-  const frame = useMemo(() => computeScrapbookFrame(elapsedMs), [elapsedMs]);
+  const frame = useMemo(() => computeRelaxedScrapbookFrame(elapsedMs), [elapsedMs]);
   const canonSlot = useMemo(() => computeCanonSlotState(elapsedMs), [elapsedMs]);
 
-  // Fire ultra-soft Web Audio shutter click on each 800ms Scene 4 Canon LCD photo swap (respecting global mute)
+  // Fire ultra-soft Web Audio shutter click on each 1.4s Scene 4 Canon LCD photo swap (respecting global mute)
   useEffect(() => {
     if (
-      elapsedMs < SCRAPBOOK_SCENE_MARKS.scene4StartMs ||
-      elapsedMs >= SCRAPBOOK_SCENE_MARKS.scene5StartMs
+      elapsedMs < SCRAPBOOK_215_MARKS.scene4StartMs ||
+      elapsedMs >= SCRAPBOOK_215_MARKS.scene5StartMs
     ) {
       return;
     }
@@ -224,44 +234,143 @@ export function ScrapbookTransition({ onComplete, onSkip }: ScrapbookTransitionP
     }
   }, [elapsedMs, canonSlot.slotIndex]);
 
+  const advanceCanonPhoto = useCallback(() => {
+    if (completedRef.current || skippingRef.current) return;
+    const currentMs = elapsedMsRef.current;
+    if (
+      currentMs < SCRAPBOOK_215_MARKS.scene4StartMs ||
+      currentMs >= SCRAPBOOK_215_MARKS.scene5StartMs
+    ) {
+      return;
+    }
+
+    const currentSlot = computeCanonSlotState(currentMs);
+    const isLastPhoto = currentSlot.photoIndex >= SCRAPBOOK_CANON_PHOTOS.length - 1;
+    const nextMs = isLastPhoto
+      ? SCRAPBOOK_215_MARKS.scene5StartMs
+      : SCRAPBOOK_215_MARKS.scene4StartMs + (currentSlot.photoIndex + 1) * SCRAPBOOK_CANON_INTERVAL_MS;
+
+    try {
+      haptics.tap();
+      if (isLastPhoto && soundEngine.isEnabled()) {
+        playDigicamShutterTick();
+      }
+    } catch {
+      // silent
+    }
+
+    canonTapPulseStartRef.current = performance.now();
+    setCanonTapPulse(0.01);
+    elapsedMsRef.current = nextMs;
+    setElapsedMs(nextMs);
+  }, []);
+
+  const handleStagePointerDown = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      if (completedRef.current || skippingRef.current) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+
+      const target = event.target as HTMLElement | null;
+      if (
+        target?.closest('[data-testid="scrapbook-skip-btn"], [data-testid="scrapbook-sound-btn"]')
+      ) {
+        return;
+      }
+
+      // Allow the final 500ms exit crossfade to complete cleanly without pausing
+      if (elapsedMsRef.current >= SCRAPBOOK_215_MARKS.exitFadeStartMs) {
+        return;
+      }
+
+      clearHoldTimer();
+      activePointerIdRef.current = event.pointerId;
+      pressOriginRef.current = { x: event.clientX, y: event.clientY };
+      pressedCanonRef.current = Boolean(target?.closest('[data-testid="scrapbook-canon-camera"]'));
+
+      holdTimerRef.current = window.setTimeout(() => {
+        holdTimerRef.current = null;
+        if (
+          completedRef.current ||
+          skippingRef.current ||
+          activePointerIdRef.current !== event.pointerId ||
+          elapsedMsRef.current >= SCRAPBOOK_215_MARKS.exitFadeStartMs
+        ) {
+          return;
+        }
+        isHoldPausedRef.current = true;
+        setIsHoldPaused(true);
+        try {
+          haptics.tap();
+        } catch {
+          // silent
+        }
+      }, HOLD_PAUSE_THRESHOLD_MS);
+    },
+    [clearHoldTimer],
+  );
+
+  const handleStagePointerUp = useCallback(
+    (event: PointerEvent<HTMLDivElement>) => {
+      if (activePointerIdRef.current !== event.pointerId) return;
+
+      const wasPaused = isHoldPausedRef.current;
+      const wasCanon = pressedCanonRef.current;
+      const dx = event.clientX - pressOriginRef.current.x;
+      const dy = event.clientY - pressOriginRef.current.y;
+      const movedPx = Math.hypot(dx, dy);
+
+      releaseHoldPause();
+
+      // Quick tap on Canon camera during Scene 4 advances cleanly to the next photo
+      if (!wasPaused && wasCanon && movedPx <= CANON_TAP_MAX_MOVE_PX) {
+        advanceCanonPhoto();
+      }
+    },
+    [advanceCanonPhoto, releaseHoldPause],
+  );
+
+  const handleStagePointerCancel = useCallback(() => {
+    releaseHoldPause();
+  }, [releaseHoldPause]);
+
+  const handleStageKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLDivElement>) => {
+      if (completedRef.current || skippingRef.current) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        (event.key === 'Enter' || event.key === ' ') &&
+        target?.closest('[data-testid="scrapbook-canon-camera"]')
+      ) {
+        event.preventDefault();
+        advanceCanonPhoto();
+      }
+    },
+    [advanceCanonPhoto],
+  );
+
   const handleEnableSoundTap = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio || completedRef.current || skippingRef.current) return;
+    if (completedRef.current || skippingRef.current) return;
     try {
       haptics.tap();
       soundEngine.unlock();
     } catch {
       // silent
     }
-    try {
-      const targetSec = Math.max(0, elapsedMsRef.current / 1000);
-      if (!Number.isFinite(audio.duration) || targetSec < audio.duration) {
-        audio.currentTime = targetSec;
-      }
-      audio.muted = false;
-      audio.volume = TARGET_AUDIO_VOLUME;
-      const p = audio.play();
-      if (p && typeof p.then === 'function') {
-        void p
-          .then(() => {
-            needsSoundTapRef.current = false;
-            setNeedsSoundTap(false);
-          })
-          .catch(() => {
-            // keep pill visible if browser still rejects
-          });
-      } else {
+    const audioElapsedMs = Math.max(0, performance.now() - audioStartedPerfRef.current);
+    const syncedSec = computeScrapbookSyncedTimeSec(audioElapsedMs);
+    void bgMusicPlayer.unlockScrapbookSoundtrack(syncedSec).then((started) => {
+      if (started) {
         needsSoundTapRef.current = false;
         setNeedsSoundTap(false);
       }
-    } catch {
-      // silent
-    }
+    });
   }, []);
 
   const handleSkipClick = useCallback(() => {
     if (completedRef.current || skippingRef.current) return;
+    releaseHoldPause();
     skippingRef.current = true;
+    handedOffRef.current = true;
     needsSoundTapRef.current = false;
     setNeedsSoundTap(false);
 
@@ -277,61 +386,55 @@ export function ScrapbookTransition({ onComplete, onSkip }: ScrapbookTransitionP
       // silent
     }
 
+    // Trigger smooth 1.2s DJ crossfade into Stage 4 Classic BGM right inside the live user gesture
+    void bgMusicPlayer.handoffScrapbookToStage4(SCRAPBOOK_SKIP_HANDOFF_CROSSFADE_MS);
+
     const skippedAt = elapsedMsRef.current;
     setSkipFadeOpacity(1);
 
-    // Smooth 500ms audio fade-out synced with the Stage 4 crossfade so audio never overlaps Stage 4 BGM
-    const audio = audioRef.current;
-    const initialVol = audio && !audio.paused ? audio.volume : 0;
-    const fadeStart = performance.now();
-
-    if (audio && initialVol > 0) {
-      const fadeStep = (now: number) => {
-        const ratio = Math.max(0, 1 - (now - fadeStart) / SCRAPBOOK_EXIT_CROSSFADE_MS);
-        try {
-          audio.volume = initialVol * ratio;
-        } catch {
-          // silent
-        }
-        if (ratio > 0 && !completedRef.current) {
-          skipFadeRafRef.current = window.requestAnimationFrame(fadeStep);
-        }
-      };
-      skipFadeRafRef.current = window.requestAnimationFrame(fadeStep);
-    }
-
     skipFadeTimerRef.current = window.setTimeout(() => {
       completedRef.current = true;
-      stopAudioImmediately();
       if (onSkipRef.current) {
         onSkipRef.current(skippedAt);
       } else {
         onCompleteRef.current();
       }
     }, SCRAPBOOK_EXIT_CROSSFADE_MS);
-  }, [stopAudioImmediately]);
+  }, [releaseHoldPause]);
 
-  // Smooth 500ms crossfade out directly into Stage 4 (14.3s -> 14.8s or on Skip)
-  const exitFadeStartMs = SCRAPBOOK_TOTAL_DURATION_MS - SCRAPBOOK_EXIT_CROSSFADE_MS;
+  // Smooth 500ms visual crossfade out directly into Stage 4 (21.0s -> 21.5s or on Skip)
+  const exitFadeStartMs = SCRAPBOOK_215_MARKS.exitFadeStartMs;
   const timelineCrossfadeProgress =
     elapsedMs >= exitFadeStartMs
       ? cubicBezierEaseOut((elapsedMs - exitFadeStartMs) / SCRAPBOOK_EXIT_CROSSFADE_MS)
       : 0;
   const combinedExitFade = Math.max(timelineCrossfadeProgress, skipFadeOpacity);
   const ambientBg =
-    elapsedMs >= SCRAPBOOK_SCENE_MARKS.scene5StartMs ? '#FCEEF4' : frame.ambientBg;
+    elapsedMs >= SCRAPBOOK_215_MARKS.scene5StartMs ? '#FCEEF4' : frame.ambientBg;
   const showSkipControl =
     frame.showSkipButton && elapsedMs < exitFadeStartMs && skipFadeOpacity === 0;
+  const showHoldHint =
+    elapsedMs >= SCRAPBOOK_215_MARKS.hintRevealMs &&
+    elapsedMs < SCRAPBOOK_215_MARKS.scene5StartMs &&
+    !needsSoundTap &&
+    skipFadeOpacity === 0;
 
   return (
     <div
       data-testid="scrapbook-transition"
       data-scene={frame.activeScene}
       data-elapsed-ms={Math.round(frame.elapsedMs)}
+      data-paused={isHoldPaused ? 'true' : 'false'}
       role="region"
       aria-label="Animated Birthday Scrapbook Finale"
+      onPointerDown={handleStagePointerDown}
+      onPointerUp={handleStagePointerUp}
+      onPointerCancel={handleStagePointerCancel}
+      onKeyDown={handleStageKeyDown}
+      onContextMenu={(event) => event.preventDefault()}
       className="fixed inset-0 z-[9550] flex h-[100dvh] w-full items-center justify-center overflow-hidden overscroll-none select-none transition-colors duration-500"
       style={{
+        touchAction: 'manipulation',
         backgroundColor: ambientBg,
         opacity: Math.max(0, 1 - combinedExitFade),
         transitionProperty: skipFadeOpacity > 0 ? 'opacity, background-color' : 'background-color',
@@ -339,21 +442,31 @@ export function ScrapbookTransition({ onComplete, onSkip }: ScrapbookTransitionP
         transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
       }}
     >
-      {/* Synced Scrapbook Audio Track (0.0s -> 14.8s with 500ms exit fade & clean unmount pause) */}
-      <audio
-        ref={audioRef}
-        data-testid="scrapbook-audio"
-        src={SCRAPBOOK_AUDIO_SRC}
-        preload="auto"
-        playsInline
-      />
-
       {/* Full-Bleed Edge-to-Edge Viewport Stage (100vw x 100dvh, zero hard square edges) */}
       <div
         data-testid="scrapbook-stage"
         className="relative h-[100dvh] w-screen overflow-hidden"
       >
-        <ScrapbookStageLayers frame={frame} />
+        <ScrapbookStageLayers frame={frame} canonTapPulse={canonTapPulse} />
+      </div>
+
+      {/* Subtle Bottom-Left Pastel Interaction Hint (fades in after 4s, hides in Scene 5, zero dashes) */}
+      <div
+        data-testid="scrapbook-hold-hint"
+        aria-hidden={!showHoldHint || undefined}
+        className={`pointer-events-none fixed bottom-4 left-4 z-30 inline-flex items-center rounded-full border px-3 py-1 text-[11.5px] font-medium tracking-wide backdrop-blur-md transition-all duration-500 sm:bottom-6 sm:left-6 sm:px-3.5 sm:text-[12.5px] ${
+          isHoldPaused
+            ? 'border-[#FCE4EE]/75 bg-[#FFF6FA]/85 text-[#6E1F3F] shadow-[0_8px_20px_-6px_rgba(32,6,16,0.34)]'
+            : 'border-white/30 bg-[#2B101D]/42 text-[#FFF8FB]/90 shadow-[0_6px_16px_-6px_rgba(20,5,12,0.35)]'
+        } ${
+          showHoldHint
+            ? isHoldPaused
+              ? 'translate-y-0 opacity-95'
+              : 'translate-y-0 opacity-75'
+            : 'translate-y-1.5 opacity-0'
+        }`}
+      >
+        <span>{isHoldPaused ? 'Paused ✨' : 'Hold to pause ✨'}</span>
       </div>
 
       {/* Floating Pastel Autoplay Fallback Pill (shown only if browser blocked unmuted autoplay) */}

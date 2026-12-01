@@ -21,7 +21,14 @@ import { isInsightsQuery } from './utils/analyticsCore';
 import { haptics } from './utils/haptics';
 import type { OneTimeSummaryGiftData } from './utils/infinityVault';
 import { shouldShowMidnightLock } from './utils/midnightLock';
-import { DEFAULT_BGM_MODE, bgMusicPlayer, type BgmPlaybackMode } from './utils/musicSynth';
+import {
+  BGM_MODE_META,
+  DEFAULT_BGM_MODE,
+  SCRAPBOOK_NATURAL_HANDOFF_CROSSFADE_MS,
+  SCRAPBOOK_SKIP_HANDOFF_CROSSFADE_MS,
+  bgMusicPlayer,
+  type BgmPlaybackMode,
+} from './utils/musicSynth';
 import {
   MAIN_PREMOUNT_BREATHER_MS,
   STAGE3_TO_MAIN_TIMING,
@@ -454,11 +461,20 @@ function BirthdayWebsiteShell({
   const handleToggleBgmMode = useCallback(() => {
     haptics.tap();
     const nextMode = bgMusicPlayer.toggleBgmMode();
-    soundEngine.playBubbleClick(nextMode === 'remix' ? 1.12 : 0.96);
-    emitModinoEvent(nextMode === 'remix' ? 'cute' : 'interaction_hype', {
+    const meta = BGM_MODE_META[nextMode];
+    const pitch =
+      nextMode === 'classic'
+        ? 0.96
+        : nextMode === 'be_my_baby'
+          ? 1.04
+          : nextMode === 'mix1'
+            ? 1.1
+            : 1.16;
+    soundEngine.playBubbleClick(pitch);
+    emitModinoEvent(meta.isRemix || nextMode === 'be_my_baby' ? 'cute' : 'interaction_hype', {
       source: 'bgm-mode-toggle',
     });
-    trackEvent('bgm_mode_toggled', nextMode === 'remix' ? 'Remix Mode' : 'Classic Mode', {
+    trackEvent('bgm_mode_toggled', `${meta.label} Mode`, {
       mode: nextMode,
     });
   }, []);
@@ -667,9 +683,8 @@ function BirthdayWebsiteShell({
 
       try {
         soundEngine.unlock();
-        bgMusicPlayer.primeForGesturePlayback();
       } catch {
-        // silent autoplay priming fallback
+        // silent unlock fallback
       }
       try {
         haptics.celebrate();
@@ -689,6 +704,25 @@ function BirthdayWebsiteShell({
         // silent analytics fallback
       }
 
+      // Seamless zero-gap DJ crossfade from Stage 3.5 Be My Baby (~1:22) into Stage 4 Classic Milky
+      const handoffFadeMs =
+        outcome.kind === 'skipped'
+          ? SCRAPBOOK_SKIP_HANDOFF_CROSSFADE_MS
+          : SCRAPBOOK_NATURAL_HANDOFF_CROSSFADE_MS;
+      try {
+        void bgMusicPlayer.handoffScrapbookToStage4(handoffFadeMs).then((started) => {
+          if (started) {
+            try {
+              trackEvent('music_autoplay_started', 'Background Music Autoplay');
+            } catch {
+              // silent
+            }
+          }
+        });
+      } catch {
+        // autoplay safety fallback
+      }
+
       setShouldPreMountMain(true);
       stageRef.current = 'main';
       setShowScrapbook(false);
@@ -704,25 +738,6 @@ function BirthdayWebsiteShell({
       } catch {
         // silent
       }
-
-      // Let Stage 4's existing BGM (Milky Classic / Remix) take over cleanly on Stage 4 entry
-      scheduleBridgeTimer(() => {
-        try {
-          void bgMusicPlayer
-            .autoplayAfterIntro(STAGE3_TO_MAIN_TIMING.musicFadeInMs)
-            .then((started) => {
-              if (started) {
-                try {
-                  trackEvent('music_autoplay_started', 'Background Music Autoplay');
-                } catch {
-                  // silent
-                }
-              }
-            });
-        } catch {
-          // autoplay safety fallback
-        }
-      }, 120);
 
       // Welcome confetti cannons right as Stage 4 opens
       scheduleBridgeTimer(() => {

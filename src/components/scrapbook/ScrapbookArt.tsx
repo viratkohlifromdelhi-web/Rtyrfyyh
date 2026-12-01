@@ -1,11 +1,38 @@
 import {
   SCRAPBOOK_COPY,
-  SCRAPBOOK_SCENE_MARKS,
   type ScrapbookFrameState,
+  type ScrapbookSceneId,
 } from '../../utils/scrapbookTimeline';
 
-export const SCRAPBOOK_CANON_INTERVAL_MS = 800;
+export const SCRAPBOOK_215_DURATION_MS = 21500;
+export const SCRAPBOOK_CANON_INTERVAL_MS = 1400;
+export const SCRAPBOOK_CANON_FLASH_MS = 180;
 export const SCRAPBOOK_EXIT_CROSSFADE_MS = 500;
+
+export const SCRAPBOOK_215_MARKS = {
+  scene1StartMs: 0,
+  cloudWipeStartMs: 1800,
+  cloudWipeEndMs: 3400,
+  scene2StartMs: 3400,
+  countdownStartMs: 3600,
+  scene3StartMs: 7600,
+  crimsonWipeStartMs: 10000,
+  crimsonWipeEndMs: 11600,
+  scene4StartMs: 11600,
+  scene5StartMs: 18600,
+  skipRevealMs: 3500,
+  hintRevealMs: 4000,
+  exitFadeStartMs: SCRAPBOOK_215_DURATION_MS - SCRAPBOOK_EXIT_CROSSFADE_MS, // 21000ms
+  totalDurationMs: SCRAPBOOK_215_DURATION_MS,
+} as const;
+
+export const SCRAPBOOK_215_COUNTDOWN_BEATS = [
+  { label: 'Ready', startMs: 3600, endMs: 4400 },
+  { label: 'In', startMs: 4400, endMs: 5200 },
+  { label: '3', startMs: 5200, endMs: 6000 },
+  { label: '2', startMs: 6000, endMs: 6800 },
+  { label: '1', startMs: 6800, endMs: 7600 },
+] as const;
 
 /** Exact 5 photos from public/ for the 1:1 Canon camera LCD (zero extras or fallbacks). */
 export const SCRAPBOOK_CANON_PHOTOS = [
@@ -73,15 +100,17 @@ export function computeCanonSlotState(elapsedMs: number): {
   slotProgress: number;
   shutterFlashOpacity: number;
 } {
-  const digicamElapsed = Math.max(0, elapsedMs - SCRAPBOOK_SCENE_MARKS.scene4StartMs);
+  const digicamElapsed = Math.max(0, elapsedMs - SCRAPBOOK_215_MARKS.scene4StartMs);
   const rawSlot = Math.floor(digicamElapsed / SCRAPBOOK_CANON_INTERVAL_MS);
   const photoIndex = Math.min(SCRAPBOOK_CANON_PHOTOS.length - 1, rawSlot);
   const slotStartMs = photoIndex * SCRAPBOOK_CANON_INTERVAL_MS;
   const slotElapsedMs = Math.max(0, digicamElapsed - slotStartMs);
   const slotProgress = clampUnit(slotElapsedMs / SCRAPBOOK_CANON_INTERVAL_MS);
   const shutterFlashOpacity =
-    elapsedMs >= SCRAPBOOK_SCENE_MARKS.scene4StartMs && slotElapsedMs < 140
-      ? 0.45 * (1 - cubicBezierEaseOut(slotElapsedMs / 140))
+    elapsedMs >= SCRAPBOOK_215_MARKS.scene4StartMs &&
+    elapsedMs < SCRAPBOOK_215_MARKS.scene5StartMs &&
+    slotElapsedMs < SCRAPBOOK_CANON_FLASH_MS
+      ? 0.45 * (1 - cubicBezierEaseOut(slotElapsedMs / SCRAPBOOK_CANON_FLASH_MS))
       : 0;
 
   return {
@@ -90,6 +119,173 @@ export function computeCanonSlotState(elapsedMs: number): {
     slotElapsedMs,
     slotProgress,
     shutterFlashOpacity,
+  };
+}
+
+/**
+ * Relaxed 21.5-second Scrapbook timeline evaluator (0ms -> 21500ms).
+ * Keeps every scene, parchment note, and all 5 Canon camera photos unhurried and crisp.
+ */
+export function computeRelaxedScrapbookFrame(rawElapsedMs: number): ScrapbookFrameState {
+  const elapsedMs = Math.max(0, Math.min(SCRAPBOOK_215_DURATION_MS, rawElapsedMs));
+  const isComplete = rawElapsedMs >= SCRAPBOOK_215_DURATION_MS;
+
+  let activeScene: ScrapbookSceneId = 'cover';
+  if (elapsedMs >= SCRAPBOOK_215_MARKS.scene5StartMs) {
+    activeScene = 'finale';
+  } else if (elapsedMs >= SCRAPBOOK_215_MARKS.scene4StartMs) {
+    activeScene = 'digicam';
+  } else if (elapsedMs >= SCRAPBOOK_215_MARKS.scene3StartMs) {
+    activeScene = 'note';
+  } else if (elapsedMs >= SCRAPBOOK_215_MARKS.scene2StartMs) {
+    activeScene = 'envelope';
+  }
+
+  let ambientBg = '#B93533';
+  if (elapsedMs >= SCRAPBOOK_215_MARKS.scene5StartMs) {
+    ambientBg = '#FCEEF4';
+  } else if (elapsedMs >= SCRAPBOOK_215_MARKS.crimsonWipeStartMs + 850) {
+    ambientBg = '#7E0909';
+  } else if (elapsedMs >= SCRAPBOOK_215_MARKS.cloudWipeStartMs + 850) {
+    ambientBg = '#E6BECA';
+  }
+
+  // Scene 1: 0.0s -> 3.4s (Cloud Wipe 1.8s -> 3.4s)
+  const showScene1 = elapsedMs < SCRAPBOOK_215_MARKS.scene2StartMs + 60;
+  const coverIntroProgress = cubicBezierEaseOut(elapsedMs / 640);
+
+  const cloudWipeProgress = cubicBezierEaseOut(
+    (elapsedMs - SCRAPBOOK_215_MARKS.cloudWipeStartMs) /
+      (SCRAPBOOK_215_MARKS.cloudWipeEndMs - SCRAPBOOK_215_MARKS.cloudWipeStartMs),
+  );
+  const showCloudWipe =
+    elapsedMs >= SCRAPBOOK_215_MARKS.cloudWipeStartMs &&
+    elapsedMs <= SCRAPBOOK_215_MARKS.cloudWipeEndMs + 220;
+
+  // Scene 2 & 3 shared blush tulip backdrop (3.26s -> 11.68s)
+  const showScene2Base =
+    elapsedMs >= SCRAPBOOK_215_MARKS.scene2StartMs - 140 &&
+    elapsedMs < SCRAPBOOK_215_MARKS.scene4StartMs + 80;
+  const scene2BaseOpacity =
+    elapsedMs < SCRAPBOOK_215_MARKS.scene2StartMs - 140
+      ? 0
+      : cubicBezierEaseOut((elapsedMs - (SCRAPBOOK_215_MARKS.scene2StartMs - 140)) / 340);
+
+  // Scene 2 Envelope (3.4s -> 7.6s, smoothly fades out as note unfolds 7.56s -> 7.96s)
+  const showEnvelope =
+    elapsedMs >= SCRAPBOOK_215_MARKS.scene2StartMs - 80 &&
+    elapsedMs < SCRAPBOOK_215_MARKS.scene3StartMs + 380;
+  const envelopeIn = cubicBezierEaseOut(
+    (elapsedMs - (SCRAPBOOK_215_MARKS.scene2StartMs - 60)) / 480,
+  );
+  const envelopeOut =
+    elapsedMs >= SCRAPBOOK_215_MARKS.scene3StartMs - 40
+      ? 1 - cubicBezierEaseOut((elapsedMs - (SCRAPBOOK_215_MARKS.scene3StartMs - 40)) / 400)
+      : 1;
+  const envelopeScale =
+    elapsedMs < SCRAPBOOK_215_MARKS.scene2StartMs + 420
+      ? 0.93 + 0.07 * envelopeIn
+      : elapsedMs >= SCRAPBOOK_215_MARKS.scene3StartMs - 40
+        ? 1 + 0.04 * cubicBezierEaseOut((elapsedMs - (SCRAPBOOK_215_MARKS.scene3StartMs - 40)) / 400)
+        : 1;
+  const envelopeOpacity =
+    elapsedMs < SCRAPBOOK_215_MARKS.scene2StartMs + 260
+      ? cubicBezierEaseOut((elapsedMs - (SCRAPBOOK_215_MARKS.scene2StartMs - 80)) / 340)
+      : envelopeOut;
+
+  // Slowed 0.8s countdown beats (3.6s -> 7.6s)
+  let countdownLabel: string | null = null;
+  let countdownBeatIndex = -1;
+  let countdownBeatProgress = 0;
+  for (let i = 0; i < SCRAPBOOK_215_COUNTDOWN_BEATS.length; i += 1) {
+    const beat = SCRAPBOOK_215_COUNTDOWN_BEATS[i];
+    if (elapsedMs >= beat.startMs && elapsedMs < beat.endMs) {
+      countdownLabel = beat.label;
+      countdownBeatIndex = i;
+      countdownBeatProgress = clampUnit((elapsedMs - beat.startMs) / (beat.endMs - beat.startMs));
+      break;
+    }
+  }
+
+  // Scene 3 Torn Parchment Note (7.6s -> 11.6s, ~3.2s clear reading before crimson wipe)
+  const showNote =
+    elapsedMs >= SCRAPBOOK_215_MARKS.scene3StartMs &&
+    elapsedMs < SCRAPBOOK_215_MARKS.scene4StartMs + 80;
+  const noteUnfoldProgress = cubicBezierEaseOut(
+    (elapsedMs - SCRAPBOOK_215_MARKS.scene3StartMs) / 420,
+  );
+  const noteTextOpacity = cubicBezierEaseOut(
+    (elapsedMs - (SCRAPBOOK_215_MARKS.scene3StartMs + 160)) / 380,
+  );
+
+  // Transition 2: Crimson Torn-Paper Wipe (10.0s -> 11.6s)
+  const crimsonWipeProgress = cubicBezierEaseOut(
+    (elapsedMs - SCRAPBOOK_215_MARKS.crimsonWipeStartMs) /
+      (SCRAPBOOK_215_MARKS.crimsonWipeEndMs - SCRAPBOOK_215_MARKS.crimsonWipeStartMs),
+  );
+  const showCrimsonWipe =
+    elapsedMs >= SCRAPBOOK_215_MARKS.crimsonWipeStartMs &&
+    elapsedMs <= SCRAPBOOK_215_MARKS.crimsonWipeEndMs + 200;
+
+  // Scene 4: Canon Digicam 1:1 Photo Slideshow (11.6s -> 18.6s, 5 photos x 1.4s)
+  const showScene4 =
+    elapsedMs >= SCRAPBOOK_215_MARKS.scene4StartMs - 140 &&
+    elapsedMs < SCRAPBOOK_215_MARKS.scene5StartMs;
+  const digicamEntranceProgress = cubicBezierEaseOut(
+    (elapsedMs - (SCRAPBOOK_215_MARKS.scene4StartMs - 140)) / 560,
+  );
+  const canonSlot = computeCanonSlotState(elapsedMs);
+
+  // Scene 5: Warm Pastel Finale (18.6s -> 21.5s)
+  const showScene5 = elapsedMs >= SCRAPBOOK_215_MARKS.scene5StartMs;
+  const finaleElapsed = Math.max(0, elapsedMs - SCRAPBOOK_215_MARKS.scene5StartMs);
+  const finaleEntranceProgress = clampUnit(finaleElapsed / 540);
+  const finaleWaveTimeSec = finaleElapsed / 1000;
+
+  // Controls & smooth 500ms exit fade (21.0s -> 21.5s)
+  const showSkipButton =
+    elapsedMs >= SCRAPBOOK_215_MARKS.skipRevealMs &&
+    elapsedMs < SCRAPBOOK_215_MARKS.exitFadeStartMs;
+  const exitFadeOpacity =
+    elapsedMs >= SCRAPBOOK_215_MARKS.exitFadeStartMs
+      ? cubicBezierEaseOut(
+          (elapsedMs - SCRAPBOOK_215_MARKS.exitFadeStartMs) / SCRAPBOOK_EXIT_CROSSFADE_MS,
+        )
+      : 0;
+
+  return {
+    elapsedMs,
+    isComplete,
+    activeScene,
+    ambientBg,
+    showScene1,
+    coverIntroProgress,
+    showCloudWipe,
+    cloudWipeProgress,
+    showScene2Base,
+    scene2BaseOpacity,
+    showEnvelope,
+    envelopeScale,
+    envelopeOpacity,
+    countdownLabel,
+    countdownBeatIndex,
+    countdownBeatProgress,
+    showNote,
+    noteUnfoldProgress,
+    noteTextOpacity,
+    showCrimsonWipe,
+    crimsonWipeProgress,
+    showScene4,
+    digicamEntranceProgress,
+    photoSlotIndex: canonSlot.slotIndex,
+    photoIndex: canonSlot.photoIndex,
+    photoSlotProgress: canonSlot.slotProgress,
+    shutterFlashOpacity: canonSlot.shutterFlashOpacity,
+    showScene5,
+    finaleEntranceProgress,
+    finaleWaveTimeSec,
+    showSkipButton,
+    exitFadeOpacity,
   };
 }
 
@@ -1072,6 +1268,7 @@ interface CrimsonDigicamSceneProps {
   photoIndex: number;
   photoSlotProgress: number;
   shutterFlashOpacity: number;
+  canonTapPulse?: number;
 }
 
 export function CrimsonDigicamScene({
@@ -1080,13 +1277,15 @@ export function CrimsonDigicamScene({
   photoIndex,
   photoSlotProgress,
   shutterFlashOpacity,
+  canonTapPulse = 0,
 }: CrimsonDigicamSceneProps) {
   const sec = elapsedMs / 1000;
   const activePhoto = SCRAPBOOK_CANON_PHOTOS[photoIndex] ?? SCRAPBOOK_CANON_PHOTOS[0];
-  // Smooth cubic-bezier scale-in from 0.93 -> 1.0
-  const camScale = 0.93 + 0.07 * entranceProgress;
-  const camFloatY = Math.sin(sec * 2.4) * 3;
-  // Gentle settle from 1.04 -> 1.0 on each 800ms photo beat
+  // Smooth cubic-bezier scale-in from 0.93 -> 1.0 + gentle tactile shutter micro-pulse on tap
+  const tapDip = canonTapPulse > 0 ? Math.sin(clampUnit(canonTapPulse) * Math.PI) * 0.024 : 0;
+  const camScale = (0.93 + 0.07 * entranceProgress) * (1 - tapDip);
+  const camFloatY = Math.sin(sec * 2.1) * 3;
+  // Gentle slow Ken Burns settle from 1.04 -> 1.0 over each 1.4s photo slot
   const photoZoom = 1.04 - 0.04 * cubicBezierEaseOut(photoSlotProgress);
 
   return (
@@ -1102,8 +1301,8 @@ export function CrimsonDigicamScene({
         aria-hidden="true"
       >
         {CRIMSON_BG_HEARTS.map((h, idx) => {
-          const dy = Math.sin(sec * 2.5 + h.p) * 5;
-          const op = 0.86 + Math.sin(sec * 3.1 + h.p) * 0.12;
+          const dy = Math.sin(sec * 2.2 + h.p) * 5;
+          const op = 0.86 + Math.sin(sec * 2.8 + h.p) * 0.12;
           return (
             <path
               key={idx}
@@ -1119,7 +1318,10 @@ export function CrimsonDigicamScene({
       {/* Center Retro Silver Canon Digicam (Back View, balanced around strict 1:1 square LCD) */}
       <div
         data-testid="scrapbook-canon-camera"
-        className="relative z-10 will-change-transform"
+        role="button"
+        tabIndex={0}
+        aria-label="Advance Canon birthday photo"
+        className="relative z-10 cursor-pointer will-change-transform"
         style={{
           width: 'min(88vw, 620px, calc(68dvh * 1.52))',
           aspectRatio: '760 / 500',
@@ -1539,7 +1741,7 @@ export function PastelCelebrationFinaleScene({
             textShadow: '0 6px 24px rgba(142, 65, 96, 0.12)',
           }}
         >
-          Happiest Birthday, Morgan!
+          Happiest Birthday, Morgan! ✨
         </h2>
       </div>
     </div>
@@ -1547,75 +1749,89 @@ export function PastelCelebrationFinaleScene({
 }
 
 /* ============================================================================
-   UNIFIED STAGE COMPOSITOR HELPER (SMOOTH CUBIC-BEZIER TRANSITIONS + FLASH BLOOM)
+   UNIFIED STAGE COMPOSITOR HELPER (RELAXED 21.5s CUBIC-BEZIER TRANSITIONS)
    ============================================================================ */
 
-export function ScrapbookStageLayers({ frame }: { frame: ScrapbookFrameState }) {
+export function ScrapbookStageLayers({
+  frame,
+  canonTapPulse = 0,
+}: {
+  frame: ScrapbookFrameState;
+  canonTapPulse?: number;
+}) {
   const { elapsedMs } = frame;
 
-  // Transition 1: Cloud Wipe (1000ms -> 2500ms) with cubic-bezier(0.22, 1, 0.36, 1) & soft opacity feathering
+  // Transition 1: Cloud Wipe (1800ms -> 3400ms, 1.6s) with soft opacity feathering
   const cloudLinear = clampUnit(
-    (elapsedMs - SCRAPBOOK_SCENE_MARKS.cloudWipeStartMs) /
-      (SCRAPBOOK_SCENE_MARKS.cloudWipeEndMs - SCRAPBOOK_SCENE_MARKS.cloudWipeStartMs),
+    (elapsedMs - SCRAPBOOK_215_MARKS.cloudWipeStartMs) /
+      (SCRAPBOOK_215_MARKS.cloudWipeEndMs - SCRAPBOOK_215_MARKS.cloudWipeStartMs),
   );
   const smoothCloudProgress = cubicBezierEaseOut(cloudLinear);
-  const cloudEntryOpacity = clampUnit((elapsedMs - 1000) / 220);
+  const cloudEntryOpacity = clampUnit((elapsedMs - SCRAPBOOK_215_MARKS.cloudWipeStartMs) / 240);
   const cloudExitFeather =
-    elapsedMs > 2280 ? 1 - cubicBezierEaseOut((elapsedMs - 2280) / 380) : 1;
+    elapsedMs > 3180 ? 1 - cubicBezierEaseOut((elapsedMs - 3180) / 420) : 1;
   const cloudOpacity = cloudEntryOpacity * cloudExitFeather;
-  const showCloudWipe = elapsedMs >= 1000 && elapsedMs <= 2680 && cloudOpacity > 0.005;
+  const showCloudWipe =
+    elapsedMs >= SCRAPBOOK_215_MARKS.cloudWipeStartMs &&
+    elapsedMs <= 3620 &&
+    cloudOpacity > 0.005;
 
-  // Scene 2 -> Scene 3 Envelope crossfade out (5760ms -> 6140ms) & Parchment Note scale 0.94 -> 1.0 (380ms)
+  // Scene 2 -> Scene 3 Envelope crossfade out (7560ms -> 7960ms) & Parchment Note scale 0.94 -> 1.0 (420ms)
   const smoothEnvelopeOut =
-    elapsedMs >= 5760 ? 1 - cubicBezierEaseOut((elapsedMs - 5760) / 380) : 1;
+    elapsedMs >= 7560 ? 1 - cubicBezierEaseOut((elapsedMs - 7560) / 400) : 1;
   const smoothEnvelopeOpacity =
-    elapsedMs < 2760 ? cubicBezierEaseOut((elapsedMs - 2440) / 320) : smoothEnvelopeOut;
+    elapsedMs < 3660 ? cubicBezierEaseOut((elapsedMs - 3320) / 340) : smoothEnvelopeOut;
   const smoothEnvelopeScale =
-    elapsedMs >= 5760
-      ? 1 + 0.04 * cubicBezierEaseOut((elapsedMs - 5760) / 380)
+    elapsedMs >= 7560
+      ? 1 + 0.04 * cubicBezierEaseOut((elapsedMs - 7560) / 400)
       : frame.envelopeScale;
   const smoothNoteProgress = cubicBezierEaseOut(
-    (elapsedMs - SCRAPBOOK_SCENE_MARKS.scene3StartMs) / 380,
+    (elapsedMs - SCRAPBOOK_215_MARKS.scene3StartMs) / 420,
   );
   const smoothNoteTextOpacity = cubicBezierEaseOut(
-    (elapsedMs - (SCRAPBOOK_SCENE_MARKS.scene3StartMs + 140)) / 360,
+    (elapsedMs - (SCRAPBOOK_215_MARKS.scene3StartMs + 160)) / 380,
   );
 
-  // Transition 2: Crimson Torn-Paper Wipe (7200ms -> 8800ms) with cubic-bezier(0.22, 1, 0.36, 1) & soft merge
+  // Transition 2: Crimson Torn-Paper Wipe (10000ms -> 11600ms, 1.6s) with soft merge
   const crimsonLinear = clampUnit(
-    (elapsedMs - SCRAPBOOK_SCENE_MARKS.crimsonWipeStartMs) /
-      (SCRAPBOOK_SCENE_MARKS.crimsonWipeEndMs - SCRAPBOOK_SCENE_MARKS.crimsonWipeStartMs),
+    (elapsedMs - SCRAPBOOK_215_MARKS.crimsonWipeStartMs) /
+      (SCRAPBOOK_215_MARKS.crimsonWipeEndMs - SCRAPBOOK_215_MARKS.crimsonWipeStartMs),
   );
   const smoothCrimsonProgress = cubicBezierEaseOut(crimsonLinear);
   const crimsonExitFeather =
-    elapsedMs > 8720 ? 1 - cubicBezierEaseOut((elapsedMs - 8720) / 280) : 1;
-  const showCrimsonWipe = elapsedMs >= 7200 && elapsedMs <= 9020 && crimsonExitFeather > 0.005;
+    elapsedMs > 11480 ? 1 - cubicBezierEaseOut((elapsedMs - 11480) / 300) : 1;
+  const showCrimsonWipe =
+    elapsedMs >= SCRAPBOOK_215_MARKS.crimsonWipeStartMs &&
+    elapsedMs <= 11800 &&
+    crimsonExitFeather > 0.005;
 
-  // Scene 4: Canon Digicam smooth scale-in (0.93 -> 1.0) + exact 5 photos every 800ms
+  // Scene 4: Canon Digicam smooth scale-in (0.93 -> 1.0) + exact 5 photos every 1.4s (11.6s -> 18.6s)
   const digicamEntranceSmooth = cubicBezierEaseOut(
-    (elapsedMs - (SCRAPBOOK_SCENE_MARKS.scene4StartMs - 120)) / 500,
+    (elapsedMs - (SCRAPBOOK_215_MARKS.scene4StartMs - 140)) / 560,
   );
   const canonSlot = computeCanonSlotState(elapsedMs);
-  const showScene4 = elapsedMs >= 8780 && elapsedMs < SCRAPBOOK_SCENE_MARKS.scene5StartMs;
+  const showScene4 =
+    elapsedMs >= SCRAPBOOK_215_MARKS.scene4StartMs - 140 &&
+    elapsedMs < SCRAPBOOK_215_MARKS.scene5StartMs;
 
-  // Scene 4 -> Scene 5 Warm Camera-Flash Bloom peaking at 13.1s & fading out smoothly over 320ms
+  // Scene 4 -> Scene 5 Warm Camera-Flash Bloom peaking at 18.6s & fading out smoothly over 380ms
   const flashRampIn =
-    elapsedMs >= 12940 && elapsedMs < SCRAPBOOK_SCENE_MARKS.scene5StartMs
-      ? Math.pow(clampUnit((elapsedMs - 12940) / 160), 1.6) * 0.96
+    elapsedMs >= 18420 && elapsedMs < SCRAPBOOK_215_MARKS.scene5StartMs
+      ? Math.pow(clampUnit((elapsedMs - 18420) / 180), 1.6) * 0.96
       : 0;
   const flashFadeOut =
-    elapsedMs >= SCRAPBOOK_SCENE_MARKS.scene5StartMs && elapsedMs < 13440
-      ? 0.96 * (1 - cubicBezierEaseOut((elapsedMs - SCRAPBOOK_SCENE_MARKS.scene5StartMs) / 320))
+    elapsedMs >= SCRAPBOOK_215_MARKS.scene5StartMs && elapsedMs < 19000
+      ? 0.96 * (1 - cubicBezierEaseOut((elapsedMs - SCRAPBOOK_215_MARKS.scene5StartMs) / 380))
       : 0;
   const cameraFlashBloomOpacity = Math.max(flashRampIn, flashFadeOut);
 
-  // Scene 5: Clean Warm Pastel Celebratory Finale (13.1s -> 14.8s)
-  const finaleElapsedMs = Math.max(0, elapsedMs - SCRAPBOOK_SCENE_MARKS.scene5StartMs);
-  const finaleEntranceProgress = clampUnit(finaleElapsedMs / 460);
+  // Scene 5: Clean Warm Pastel Celebratory Finale (18.6s -> 21.5s, ~2.9s)
+  const finaleElapsedMs = Math.max(0, elapsedMs - SCRAPBOOK_215_MARKS.scene5StartMs);
+  const finaleEntranceProgress = clampUnit(finaleElapsedMs / 540);
 
   return (
     <>
-      {/* Scene 1: Gingham Scrapbook Cover (0.0s -> 2.5s) */}
+      {/* Scene 1: Gingham Scrapbook Cover (0.0s -> 3.4s) */}
       {frame.showScene1 && (
         <GinghamCoverScene
           elapsedMs={elapsedMs}
@@ -1628,10 +1844,10 @@ export function ScrapbookStageLayers({ frame }: { frame: ScrapbookFrameState }) 
         <div className="absolute inset-0 z-10">
           <TulipEnvelopeBackdrop
             elapsedMs={elapsedMs}
-            opacity={cubicBezierEaseOut((elapsedMs - 2360) / 320)}
+            opacity={cubicBezierEaseOut((elapsedMs - 3260) / 340)}
           />
 
-          {/* Scene 2: Wax-Sealed Envelope & Countdown (2.5s -> 5.8s) */}
+          {/* Scene 2: Wax-Sealed Envelope & Countdown (3.4s -> 7.6s) */}
           {frame.showEnvelope && (
             <VintageWaxEnvelope
               scale={smoothEnvelopeScale}
@@ -1641,7 +1857,7 @@ export function ScrapbookStageLayers({ frame }: { frame: ScrapbookFrameState }) 
             />
           )}
 
-          {/* Scene 3: Vintage Torn Parchment Note Reveal (smooth 380ms crossfade + 0.94 -> 1.0 scale) */}
+          {/* Scene 3: Vintage Torn Parchment Note Reveal (7.6s -> 11.6s) */}
           {frame.showNote && (
             <TornParchmentNote
               unfoldProgress={smoothNoteProgress}
@@ -1651,12 +1867,12 @@ export function ScrapbookStageLayers({ frame }: { frame: ScrapbookFrameState }) 
         </div>
       )}
 
-      {/* Transition 1: Pastel Pink Cloud & Sparkle Wipe (feathered above Scenes 1 & 2 handoff) */}
+      {/* Transition 1: Pastel Pink Cloud & Sparkle Wipe (1.8s -> 3.4s) */}
       {showCloudWipe && (
         <CloudSparkleWipe progress={smoothCloudProgress} opacity={cloudOpacity} />
       )}
 
-      {/* Scene 4: Retro Silver Canon Digicam Photo-Dump (strict 1:1 square LCD, exact 5 photos) */}
+      {/* Scene 4: Retro Silver Canon Digicam Photo-Dump (11.6s -> 18.6s, 1.4s per photo) */}
       {showScene4 && (
         <div className="absolute inset-0 z-20">
           <CrimsonDigicamScene
@@ -1665,16 +1881,17 @@ export function ScrapbookStageLayers({ frame }: { frame: ScrapbookFrameState }) 
             photoIndex={canonSlot.photoIndex}
             photoSlotProgress={canonSlot.slotProgress}
             shutterFlashOpacity={canonSlot.shutterFlashOpacity}
+            canonTapPulse={canonTapPulse}
           />
         </div>
       )}
 
-      {/* Transition 2: Deep Crimson Torn-Paper Wipe (smooth cubic-bezier glide into Scene 4) */}
+      {/* Transition 2: Deep Crimson Torn-Paper Wipe (10.0s -> 11.6s) */}
       {showCrimsonWipe && (
         <CrimsonTornWipe progress={smoothCrimsonProgress} opacity={crimsonExitFeather} />
       )}
 
-      {/* Scene 5: Clean Warm Pastel Celebratory Finale (13.1s -> 14.8s) */}
+      {/* Scene 5: Clean Warm Pastel Celebratory Finale (18.6s -> 21.5s) */}
       {frame.showScene5 && (
         <div className="absolute inset-0 z-30">
           <PastelCelebrationFinaleScene
@@ -1684,7 +1901,7 @@ export function ScrapbookStageLayers({ frame }: { frame: ScrapbookFrameState }) 
         </div>
       )}
 
-      {/* Warm Cream-White Camera-Flash Bloom bridging Scene 4 -> Scene 5 (peaks at 13.1s, fades 320ms) */}
+      {/* Warm Cream-White Camera-Flash Bloom bridging Scene 4 -> Scene 5 (peaks at 18.6s, fades 380ms) */}
       {cameraFlashBloomOpacity > 0.005 && (
         <div
           data-testid="scrapbook-camera-flash-bloom"
