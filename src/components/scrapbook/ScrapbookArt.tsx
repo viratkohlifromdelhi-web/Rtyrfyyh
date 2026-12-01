@@ -119,32 +119,140 @@ export function GinghamCoverScene({ elapsedMs, introProgress }: GinghamCoverScen
       style={{
         backgroundColor: '#F3D5C8',
         backgroundImage:
-          'repeating-linear-gradient(90deg, rgba(200, 62, 59, 0.52) 0%, rgba(200, 62, 59, 0.52) 7.1428%, transparent 7.1428%, transparent 14.2857%), ' +
-          'repeating-linear-gradient(0deg, rgba(200, 62, 59, 0.52) 0%, rgba(200, 62, 59, 0.52) 7.1428%, transparent 7.1428%, transparent 14.2857%)',
+          'linear-gradient(90deg, rgba(200, 62, 59, 0.52) 50%, transparent 50%), ' +
+          'linear-gradient(0deg, rgba(200, 62, 59, 0.52) 50%, transparent 50%)',
+        backgroundSize: 'clamp(44px, 11.5vmin, 88px) clamp(44px, 11.5vmin, 88px)',
       }}
     >
-      {/* Subtle warm woven fabric tint */}
+      {/* Subtle warm woven fabric vignette across full 100vw x 100dvh */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
         style={{
           background:
-            'radial-gradient(circle at 50% 45%, rgba(243, 213, 200, 0.06) 0%, rgba(168, 42, 40, 0.16) 100%)',
+            'radial-gradient(circle at 50% 45%, rgba(243, 213, 200, 0.06) 0%, rgba(168, 42, 40, 0.18) 100%)',
         }}
       />
 
-      {/* Top-Center/Right 3 Coral-Pink Gouache Brushstrokes + Handwritten Title */}
+      {/* Centered Coral-Pink Gouache Brushstrokes + Handwritten Title */}
+      <div className="pointer-events-none absolute inset-x-0 top-[5%] z-10 flex justify-center px-3 sm:top-[4%]">
+        <svg
+          viewBox="0 0 980 540"
+          className="h-auto w-[min(94vw,640px)] max-h-[46dvh]"
+          aria-hidden="true"
+        >
+          <defs>
+            <linearGradient id="gouacheCoral" x1="0%" y1="0%" x2="100%" y2="100%">
+              <stop offset="0%" stopColor="#F5A697" />
+              <stop offset="55%" stopColor="#F29A8B" />
+              <stop offset="100%" stopColor="#E98677" />
+            </linearGradient>
+          </defs>
+
+          <g
+            style={{
+              opacity: introProgress,
+              transform: `translate3d(0, ${strokeLift.toFixed(2)}px, 0)`,
+            }}
+          >
+            {/* Stroke 1: Happy */}
+            <g transform="translate(290 160) rotate(-20)">
+              <path
+                d="M -255 -48 C -190 -84, -45 -88, 125 -82 C 210 -78, 266 -46, 268 -4 C 270 40, 222 76, 132 82 C 18 88, -125 84, -225 68 C -274 58, -296 4, -255 -48 Z"
+                fill="url(#gouacheCoral)"
+                opacity="0.95"
+              />
+              <path
+                d="M -230 -26 C -150 -60, 20 -66, 175 -56 C 232 -52, 250 -14, 222 22 C 186 64, 48 68, -142 56 C -218 50, -264 6, -230 -26 Z"
+                fill="#F7AEA0"
+                opacity="0.42"
+              />
+              <text
+                x="0"
+                y="22"
+                textAnchor="middle"
+                fill="#190A0B"
+                style={{
+                  fontFamily: "'Fraunces', Georgia, serif",
+                  fontStyle: 'italic',
+                  fontWeight: 500,
+                  fontSize: '82px',
+                  letterSpacing: '0.01em',
+                }}
+              >
+                {SCRAPBOOK_COPY.coverStroke1}
+              </text>
+            </g>
+
+            {/* Stroke 2: Birthday */}
+            <g transform="translate(495 268) rotate(-20)">
+              <path
+                d="M -318 -52 C -235 -88, -42 -94, 165 -86 C 266 -82, 336 -48, 338 -2 C 340 44, 282 82, 178 86 C 46 92, -146 88, -278 72 C -334 62, -362 4, -318 -52 Z"
+                fill="url(#gouacheCoral)"
+                opacity="0.96"
+              />
+              <path
+                d="M -288 -28 C -190 -64, 30 -70, 218 -58 C 288 -52, 312 -14, 278 24 C 236 68, 66 72, -172 60 C -268 54, -326 8, -288 -28 Z"
+                fill="#F7AEA0"
+                opacity="0.4"
+              />
+              <text
+                x="4"
+                y="23"
+                textAnchor="middle"
+                fill="#190A0B"
+                style={{
+                  fontFamily: "'Fraunces', Georgia, serif",
+                  fontStyle: 'italic',
+                  fontWeight: 500,
+                  fontSize: '84px',
+                  letterSpacing: '0.01em',
+                }}
+              >
+                {SCRAPBOOK_COPY.coverStroke2}
+              </text>
+            </g>
+
+            {/* Stroke 3: Morgan! */}
+            <g transform="translate(682 392) rotate(-20)">
+              <path
+                d="M -258 -48 C -192 -82, -38 -88, 128 -80 C 216 -76, 272 -44, 274 -2 C 276 42, 226 78, 136 82 C 22 88, -124 84, -228 68 C -278 58, -298 4, -258 -48 Z"
+                fill="url(#gouacheCoral)"
+                opacity="0.96"
+              />
+              <path
+                d="M -232 -26 C -152 -60, 24 -64, 178 -54 C 234 -50, 252 -12, 224 22 C 188 64, 52 68, -142 56 C -218 50, -264 6, -232 -26 Z"
+                fill="#F7AEA0"
+                opacity="0.42"
+              />
+              <text
+                x="2"
+                y="23"
+                textAnchor="middle"
+                fill="#190A0B"
+                style={{
+                  fontFamily: "'Fraunces', Georgia, serif",
+                  fontStyle: 'italic',
+                  fontWeight: 500,
+                  fontSize: '80px',
+                  letterSpacing: '0.01em',
+                }}
+              >
+                {SCRAPBOOK_COPY.coverStroke3}
+              </text>
+            </g>
+          </g>
+        </svg>
+      </div>
+
+      {/* Bottom-Left Anchored Torn Cream-Tan Parchment Scrap + 2-Tier Strawberry Cake */}
       <svg
-        viewBox="0 0 1000 1000"
-        className="pointer-events-none absolute inset-0 h-full w-full"
+        viewBox="0 460 530 565"
+        preserveAspectRatio="xMinYMax meet"
+        className="pointer-events-none absolute bottom-0 left-0 h-auto w-[min(64vw,430px)] max-h-[54dvh]"
         aria-hidden="true"
       >
         <defs>
-          <linearGradient id="gouacheCoral" x1="0%" y1="0%" x2="100%" y2="100%">
-            <stop offset="0%" stopColor="#F5A697" />
-            <stop offset="55%" stopColor="#F29A8B" />
-            <stop offset="100%" stopColor="#E98677" />
-          </linearGradient>
           <radialGradient id="candleHalo" cx="50%" cy="50%" r="50%">
             <stop offset="0%" stopColor="#FFF6B8" stopOpacity="0.95" />
             <stop offset="45%" stopColor="#FFD27A" stopOpacity="0.45" />
@@ -153,120 +261,20 @@ export function GinghamCoverScene({ elapsedMs, introProgress }: GinghamCoverScen
           <filter id="scrapDrop" x="-12%" y="-12%" width="128%" height="128%">
             <feDropShadow dx="4" dy="8" stdDeviation="10" floodColor="#5B1715" floodOpacity="0.28" />
           </filter>
-          <filter id="plushShadow" x="-15%" y="-10%" width="130%" height="130%">
-            <feDropShadow dx="0" dy="10" stdDeviation="10" floodColor="#3A1010" floodOpacity="0.28" />
-          </filter>
         </defs>
 
-        {/* Three coral-pink painterly gouache strokes tilted diagonally (-22deg) */}
-        <g
-          style={{
-            opacity: introProgress,
-            transform: `translate3d(0, ${strokeLift.toFixed(2)}px, 0)`,
-          }}
-        >
-          {/* Stroke 1: Happy */}
-          <g transform="translate(290 175) rotate(-22)">
-            <path
-              d="M -255 -48 C -190 -84, -45 -88, 125 -82 C 210 -78, 266 -46, 268 -4 C 270 40, 222 76, 132 82 C 18 88, -125 84, -225 68 C -274 58, -296 4, -255 -48 Z"
-              fill="url(#gouacheCoral)"
-              opacity="0.95"
-            />
-            <path
-              d="M -230 -26 C -150 -60, 20 -66, 175 -56 C 232 -52, 250 -14, 222 22 C 186 64, 48 68, -142 56 C -218 50, -264 6, -230 -26 Z"
-              fill="#F7AEA0"
-              opacity="0.42"
-            />
-            <text
-              x="0"
-              y="22"
-              textAnchor="middle"
-              fill="#190A0B"
-              style={{
-                fontFamily: "'Fraunces', Georgia, serif",
-                fontStyle: 'italic',
-                fontWeight: 500,
-                fontSize: '82px',
-                letterSpacing: '0.01em',
-              }}
-            >
-              {SCRAPBOOK_COPY.coverStroke1}
-            </text>
-          </g>
-
-          {/* Stroke 2: Birthday */}
-          <g transform="translate(495 275) rotate(-22)">
-            <path
-              d="M -318 -52 C -235 -88, -42 -94, 165 -86 C 266 -82, 336 -48, 338 -2 C 340 44, 282 82, 178 86 C 46 92, -146 88, -278 72 C -334 62, -362 4, -318 -52 Z"
-              fill="url(#gouacheCoral)"
-              opacity="0.96"
-            />
-            <path
-              d="M -288 -28 C -190 -64, 30 -70, 218 -58 C 288 -52, 312 -14, 278 24 C 236 68, 66 72, -172 60 C -268 54, -326 8, -288 -28 Z"
-              fill="#F7AEA0"
-              opacity="0.4"
-            />
-            <text
-              x="4"
-              y="23"
-              textAnchor="middle"
-              fill="#190A0B"
-              style={{
-                fontFamily: "'Fraunces', Georgia, serif",
-                fontStyle: 'italic',
-                fontWeight: 500,
-                fontSize: '84px',
-                letterSpacing: '0.01em',
-              }}
-            >
-              {SCRAPBOOK_COPY.coverStroke2}
-            </text>
-          </g>
-
-          {/* Stroke 3: Morgan! */}
-          <g transform="translate(682 400) rotate(-22)">
-            <path
-              d="M -258 -48 C -192 -82, -38 -88, 128 -80 C 216 -76, 272 -44, 274 -2 C 276 42, 226 78, 136 82 C 22 88, -124 84, -228 68 C -278 58, -298 4, -258 -48 Z"
-              fill="url(#gouacheCoral)"
-              opacity="0.96"
-            />
-            <path
-              d="M -232 -26 C -152 -60, 24 -64, 178 -54 C 234 -50, 252 -12, 224 22 C 188 64, 52 68, -142 56 C -218 50, -264 6, -232 -26 Z"
-              fill="#F7AEA0"
-              opacity="0.42"
-            />
-            <text
-              x="2"
-              y="23"
-              textAnchor="middle"
-              fill="#190A0B"
-              style={{
-                fontFamily: "'Fraunces', Georgia, serif",
-                fontStyle: 'italic',
-                fontWeight: 500,
-                fontSize: '80px',
-                letterSpacing: '0.01em',
-              }}
-            >
-              {SCRAPBOOK_COPY.coverStroke3}
-            </text>
-          </g>
-        </g>
-
-        {/* Bottom-Left Torn Cream-Tan Parchment Scrap + 2-Tier Strawberry Cake */}
         <g filter="url(#scrapDrop)">
           <path
-            d="M -30 515 C 30 508, 92 522, 152 512 C 210 502, 266 476, 326 484 C 378 492, 412 528, 430 580 C 446 626, 488 666, 496 720 C 504 776, 466 826, 424 866 C 384 904, 344 956, 326 1025 L -30 1025 Z"
+            d="M -30 515 C 30 508, 92 522, 152 512 C 210 502, 266 476, 326 484 C 378 492, 412 528, 430 580 C 446 626, 488 666, 496 720 C 504 776, 466 826, 424 866 C 384 904, 344 956, 326 1030 L -30 1030 Z"
             fill="#E2CFC0"
           />
-          {/* Soft torn deckled inner parchment bevel */}
           <path
-            d="M -20 530 C 38 525, 98 538, 156 528 C 212 518, 266 494, 320 502 C 368 508, 398 542, 414 588 C 430 632, 468 670, 476 720 C 482 770, 448 816, 408 854 C 368 892, 330 944, 314 1015 L -20 1015 Z"
+            d="M -20 530 C 38 525, 98 538, 156 528 C 212 518, 266 494, 320 502 C 368 508, 398 542, 414 588 C 430 632, 468 670, 476 720 C 482 770, 448 816, 408 854 C 368 892, 330 944, 314 1025 L -20 1025 Z"
             fill="#E8D7C9"
             opacity="0.7"
           />
 
-          {/* Pair of glossy cherries with green stems (upper-left of scrap) */}
+          {/* Pair of glossy cherries with green stems */}
           <g transform="translate(68 625)">
             <path d="M -18 16 C -16 -6, -6 -20, 6 -28 C 12 -14, 18 -2, 22 14" fill="none" stroke="#3B5D32" strokeWidth="4.2" strokeLinecap="round" />
             <path d="M 6 -28 C 18 -34, 28 -28, 22 -18 C 14 -16, 8 -20, 6 -28 Z" fill="#4C7A3E" />
@@ -276,15 +284,11 @@ export function GinghamCoverScene({ elapsedMs, introProgress }: GinghamCoverScen
             <circle cx="18" cy="14" r="3" fill="#FFFFFF" opacity="0.65" />
           </g>
 
-          {/* 2-Tier Strawberry Birthday Cake (angled gently like the reference) */}
+          {/* 2-Tier Strawberry Birthday Cake */}
           <g transform="translate(178 796) rotate(-14)">
-            {/* Subtle cake shadow */}
             <ellipse cx="0" cy="88" rx="94" ry="14" fill="#BFA491" opacity="0.55" />
-
-            {/* Bottom Cake Tier */}
             <rect x="-86" y="18" width="172" height="66" rx="14" fill="#FAF1EB" stroke="#E5CFC1" strokeWidth="2" />
             <ellipse cx="0" cy="18" rx="86" ry="13" fill="#FFF8F3" stroke="#E5CFC1" strokeWidth="2" />
-            {/* Crimson scalloped frosting swag + tiny berries on bottom tier */}
             <path
               d="M -82 32 Q -62 50 -42 34 Q -22 50 0 34 Q 22 50 42 34 Q 62 50 82 32"
               fill="none"
@@ -299,7 +303,6 @@ export function GinghamCoverScene({ elapsedMs, introProgress }: GinghamCoverScen
               </g>
             ))}
 
-            {/* Top Cake Tier */}
             <rect x="-56" y="-42" width="112" height="56" rx="12" fill="#FFF6F0" stroke="#E5CFC1" strokeWidth="2" />
             <ellipse cx="0" cy="-42" rx="56" ry="10" fill="#FFFBF8" stroke="#E5CFC1" strokeWidth="2" />
             <path
@@ -318,9 +321,7 @@ export function GinghamCoverScene({ elapsedMs, introProgress }: GinghamCoverScen
               <rect x="-4.5" y="-52" width="9" height="54" rx="4" fill="#FDE6DD" stroke="#D76E6E" strokeWidth="1.8" />
               <path d="M -4 -36 L 4 -30 M -4 -20 L 4 -14 M -4 -4 L 4 2" stroke="#D94854" strokeWidth="2" />
               <line x1="0" y1="-52" x2="0" y2="-60" stroke="#3D1F1B" strokeWidth="2" strokeLinecap="round" />
-              {/* Warm Candle Halo */}
               <circle cx="0" cy="-76" r="40" fill="url(#candleHalo)" />
-              {/* Flickering Flame */}
               <g
                 transform={`translate(0 -62) rotate(${flameTilt.toFixed(1)}) scale(${flameScaleX.toFixed(2)} ${flameScaleY.toFixed(2)})`}
               >
@@ -330,13 +331,11 @@ export function GinghamCoverScene({ elapsedMs, introProgress }: GinghamCoverScen
             </g>
           </g>
 
-          {/* Crimson Starburst Action Lines around the Cake (matching 00:00) */}
+          {/* Crimson Starburst Action Lines around the Cake */}
           <g fill="#9F0E19">
-            {/* Upper-right starburst rays */}
             <path d="M 225 654 L 254 606 L 266 616 Z" />
             <path d="M 244 668 L 302 630 L 310 645 Z" />
             <path d="M 250 682 L 312 678 L 308 692 Z" />
-            {/* Lower-left starburst rays */}
             <path d="M 78 908 L 16 930 L 24 944 Z" />
             <path d="M 88 920 L 38 972 L 52 982 Z" />
             <path d="M 102 928 L 82 990 L 98 992 Z" />
@@ -357,44 +356,48 @@ export function GinghamCoverScene({ elapsedMs, introProgress }: GinghamCoverScen
             />
           ))}
         </g>
+      </svg>
 
-        {/* Bottom-Right Plushie Brown Teddy Bear Hugging a Bright Red Heart */}
+      {/* Bottom-Right Anchored Plushie Brown Teddy Bear Hugging a Bright Red Heart */}
+      <svg
+        viewBox="0 0 360 390"
+        preserveAspectRatio="xMaxYMax meet"
+        className="pointer-events-none absolute bottom-2 right-2 h-auto w-[min(45vw,290px)] max-h-[44dvh] sm:bottom-5 sm:right-6"
+        aria-hidden="true"
+      >
+        <defs>
+          <filter id="plushShadow" x="-15%" y="-10%" width="130%" height="130%">
+            <feDropShadow dx="0" dy="10" stdDeviation="10" floodColor="#3A1010" floodOpacity="0.28" />
+          </filter>
+        </defs>
+
         <g
           filter="url(#plushShadow)"
-          transform={`translate(780 ${(795 + teddyBounceY).toFixed(2)}) scale(1 ${teddyScaleY.toFixed(3)})`}
+          transform={`translate(185 ${(205 + teddyBounceY).toFixed(2)}) scale(1 ${teddyScaleY.toFixed(3)})`}
         >
-          {/* Round Ears */}
           <circle cx="-78" cy="-114" r="36" fill="#5C342E" stroke="#42211C" strokeWidth="5" />
           <circle cx="-78" cy="-114" r="18" fill="#74443D" />
           <circle cx="78" cy="-114" r="36" fill="#5C342E" stroke="#42211C" strokeWidth="5" />
           <circle cx="78" cy="-114" r="18" fill="#74443D" />
 
-          {/* Chubby Legs */}
           <ellipse cx="-58" cy="116" rx="46" ry="38" fill="#542E28" stroke="#42211C" strokeWidth="5" />
           <ellipse cx="58" cy="116" rx="46" ry="38" fill="#542E28" stroke="#42211C" strokeWidth="5" />
 
-          {/* Plush Torso */}
           <ellipse cx="0" cy="44" rx="96" ry="92" fill="#5C342E" stroke="#42211C" strokeWidth="5" />
-
-          {/* Fluffy Head */}
           <ellipse cx="0" cy="-64" rx="92" ry="78" fill="#633832" stroke="#42211C" strokeWidth="5" />
 
-          {/* Soft Muzzle & Button Nose */}
           <ellipse cx="0" cy="-42" rx="30" ry="22" fill="#8B5A50" opacity="0.88" />
           <ellipse cx="0" cy="-49" rx="11" ry="8" fill="#23100E" />
           <path d="M -8 -36 Q 0 -29 8 -36" fill="none" stroke="#23100E" strokeWidth="3.2" strokeLinecap="round" />
 
-          {/* Shiny Eyes */}
           <circle cx="-36" cy="-70" r="10.5" fill="#180A09" />
           <circle cx="-39" cy="-73" r="3.2" fill="#FFFFFF" opacity="0.9" />
           <circle cx="36" cy="-70" r="10.5" fill="#180A09" />
           <circle cx="33" cy="-73" r="3.2" fill="#FFFFFF" opacity="0.9" />
 
-          {/* Rosy Cheek Blush */}
           <ellipse cx="-54" cy="-54" rx="13" ry="7" fill="#D95E6B" opacity="0.35" />
           <ellipse cx="54" cy="-54" rx="13" ry="7" fill="#D95E6B" opacity="0.35" />
 
-          {/* Bright Red Heart Hugged on Tummy */}
           <path
             d="M 0 112 C -68 68, -86 14, -44 -6 C -16 -18, 0 4, 0 16 C 0 4, 16 -18, 44 -6 C 86 14, 68 68, 0 112 Z"
             fill="#D11D1D"
@@ -410,7 +413,6 @@ export function GinghamCoverScene({ elapsedMs, introProgress }: GinghamCoverScen
             opacity="0.45"
           />
 
-          {/* Cozy Hugging Paws */}
           <ellipse cx="-82" cy="36" rx="32" ry="24" transform="rotate(24 -82 36)" fill="#5C342E" stroke="#42211C" strokeWidth="4.5" />
           <ellipse cx="82" cy="36" rx="32" ry="24" transform="rotate(-24 82 36)" fill="#5C342E" stroke="#42211C" strokeWidth="4.5" />
         </g>
@@ -503,8 +505,14 @@ export function CloudSparkleWipe({
           opacity="0.72"
           filter="url(#cloudMistBlur)"
         />
+      </svg>
 
-        {/* Twinkling cream/white bokeh sparkles */}
+      {/* Undistorted twinkling cream/white bokeh sparkles across full 100vw x 100dvh wipe */}
+      <svg
+        viewBox="0 0 1000 1000"
+        preserveAspectRatio="xMidYMid slice"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[84%] w-full"
+      >
         {CLOUD_BOKEH_DOTS.map((d, idx) => (
           <g key={idx}>
             <circle cx={d.x} cy={d.y} r={d.r} fill="#FFFDF8" opacity={d.o} />
@@ -569,57 +577,96 @@ export function TulipEnvelopeBackdrop({
       className="absolute inset-0 overflow-hidden"
       style={{
         backgroundColor: '#EAC5D3',
+        backgroundImage:
+          'radial-gradient(circle at 50% 50%, rgba(242, 212, 223, 0.72) 0%, rgba(234, 197, 211, 0) 68%)',
         opacity,
       }}
     >
-      <svg viewBox="0 0 1000 1000" className="h-full w-full" aria-hidden="true">
-        <defs>
-          <radialGradient id="blushPaperGlow" cx="50%" cy="50%" r="55%">
-            <stop offset="0%" stopColor="#F2D4DF" stopOpacity="0.65" />
-            <stop offset="100%" stopColor="#EAC5D3" stopOpacity="0" />
-          </radialGradient>
-        </defs>
+      {/* Subtle pale cream torn-paper perimeter halo tracing actual viewport */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-3 rounded-[28px] border-[10px] border-[#F8E7EE]/55 sm:inset-5 sm:border-[14px]"
+      />
 
-        <rect width="1000" height="1000" fill="url(#blushPaperGlow)" />
-
-        {/* Subtle pale cream torn paper inner halo */}
+      {/* TOP-LEFT CORNER: Torn Cream Parchment Scrap + Crimson Heart */}
+      <svg
+        viewBox="0 0 210 210"
+        className="pointer-events-none absolute left-0 top-0 h-auto w-[min(34vw,190px)]"
+        aria-hidden="true"
+      >
         <path
-          d="M 65 95 C 240 62, 740 58, 920 110 C 958 290, 954 715, 912 910 C 720 956, 265 950, 88 905 C 48 700, 44 285, 65 95 Z"
-          fill="none"
-          stroke="#F8E7EE"
-          strokeWidth="22"
-          opacity="0.58"
-        />
-
-        {/* Torn Cream Parchment Corners (#DECFC2) + Painted Crimson Hearts */}
-        {/* Top-left scrap */}
-        <path
-          d="M 0 0 L 145 0 C 122 52, 86 104, 48 148 C 28 170, 12 182, 0 190 Z"
+          d="M 0 0 L 155 0 C 130 56, 92 110, 52 156 C 30 180, 12 192, 0 200 Z"
           fill="#DECFC2"
         />
         <path
-          transform="translate(36 48) rotate(-14) scale(1.65)"
+          transform="translate(42 52) rotate(-14) scale(1.7)"
           d="M 0 12 C -14 2, -16 -10, -7 -13 C -2 -15, 0 -9, 0 -6 C 0 -9, 2 -15, 7 -13 C 16 -10, 14 2, 0 12 Z"
           fill="#B61C1C"
         />
+      </svg>
 
-        {/* Top-right scrap */}
+      {/* TOP-RIGHT CORNER: Torn Cream Parchment Scrap + Crimson Hearts */}
+      <svg
+        viewBox="0 0 240 250"
+        className="pointer-events-none absolute right-0 top-0 h-auto w-[min(36vw,210px)]"
+        aria-hidden="true"
+      >
         <path
-          d="M 810 0 L 1000 0 L 1000 225 C 954 196, 910 156, 872 108 C 845 72, 822 36, 810 0 Z"
+          d="M 35 0 L 240 0 L 240 235 C 192 204, 146 162, 106 112 C 76 74, 50 38, 35 0 Z"
           fill="#DECFC2"
         />
         <path
-          transform="translate(946 46) rotate(16) scale(2.15)"
+          transform="translate(184 52) rotate(16) scale(2.15)"
           d="M 0 12 C -14 2, -16 -10, -7 -13 C -2 -15, 0 -9, 0 -6 C 0 -9, 2 -15, 7 -13 C 16 -10, 14 2, 0 12 Z"
           fill="#C2241F"
         />
         <path
-          transform="translate(958 158) rotate(-8) scale(1.5)"
+          transform="translate(196 164) rotate(-8) scale(1.5)"
           d="M 0 12 C -14 2, -16 -10, -7 -13 C -2 -15, 0 -9, 0 -6 C 0 -9, 2 -15, 7 -13 C 16 -10, 14 2, 0 12 Z"
           fill="#B41B19"
         />
+      </svg>
 
-        {/* Bottom-left scrap */}
+      {/* TOP-RIGHT EDGE: Hand-Painted Red Tulips curving inward */}
+      <svg
+        viewBox="560 0 440 360"
+        preserveAspectRatio="xMaxYMin meet"
+        className="pointer-events-none absolute right-0 top-0 h-auto w-[min(56vw,340px)] max-h-[38dvh]"
+        aria-hidden="true"
+      >
+        <g transform={`rotate(${sway.toFixed(2)} 880 75)`}>
+          <path d="M 872 68 C 814 134, 748 172, 656 184" fill="none" stroke="#1D4428" strokeWidth="7" strokeLinecap="round" />
+          <path d="M 872 68 C 834 142, 808 202, 782 268" fill="none" stroke="#1D4428" strokeWidth="7" strokeLinecap="round" />
+          <path d="M 870 74 C 802 104, 732 108, 672 92 C 734 98, 796 94, 870 74 Z" fill="#1E4A2B" />
+          <path d="M 872 78 C 874 154, 872 212, 882 266 C 852 214, 850 156, 872 78 Z" fill="#1A3F24" />
+          <RedTulipHead x={636} y={188} rotate={-96} scale={1.18} />
+          <RedTulipHead x={776} y={288} rotate={-166} scale={1.16} />
+        </g>
+      </svg>
+
+      {/* MIDDLE-LEFT EDGE: Hand-Painted Red Tulips curving inward */}
+      <svg
+        viewBox="0 420 245 310"
+        preserveAspectRatio="xMinYMid meet"
+        className="pointer-events-none absolute left-0 top-[47%] h-auto w-[min(36vw,235px)] max-h-[38dvh] -translate-y-1/2"
+        aria-hidden="true"
+      >
+        <g transform={`rotate(${(-sway).toFixed(2)} 10 660)`}>
+          <path d="M -12 678 C 36 626, 62 572, 76 498" fill="none" stroke="#1D4428" strokeWidth="7" strokeLinecap="round" />
+          <path d="M -8 674 C 52 650, 102 628, 152 602" fill="none" stroke="#1D4428" strokeWidth="6.5" strokeLinecap="round" />
+          <path d="M 2 670 C 56 668, 106 672, 154 690 C 102 686, 52 682, 2 670 Z" fill="#1E4A2B" />
+          <path d="M 10 658 C 12 606, 18 552, 32 512 C 26 566, 22 612, 10 658 Z" fill="#1A3F24" />
+          <RedTulipHead x={78} y={482} rotate={4} scale={1.2} />
+          <RedTulipHead x={168} y={596} rotate={66} scale={1.0} />
+        </g>
+      </svg>
+
+      {/* BOTTOM-LEFT CORNER: Torn Cream Parchment Scrap + Crimson Hearts */}
+      <svg
+        viewBox="0 730 340 270"
+        className="pointer-events-none absolute bottom-0 left-0 h-auto w-[min(48vw,290px)]"
+        aria-hidden="true"
+      >
         <path
           d="M 0 745 C 62 768, 126 812, 186 864 C 236 908, 286 958, 326 1000 L 0 1000 Z"
           fill="#DECFC2"
@@ -634,8 +681,14 @@ export function TulipEnvelopeBackdrop({
           d="M 0 12 C -14 2, -16 -10, -7 -13 C -2 -15, 0 -9, 0 -6 C 0 -9, 2 -15, 7 -13 C 16 -10, 14 2, 0 12 Z"
           fill="#C72A24"
         />
+      </svg>
 
-        {/* Bottom-right scrap */}
+      {/* BOTTOM-RIGHT CORNER: Torn Cream Parchment Scrap + Crimson Heart */}
+      <svg
+        viewBox="780 750 220 250"
+        className="pointer-events-none absolute bottom-0 right-0 h-auto w-[min(34vw,200px)]"
+        aria-hidden="true"
+      >
         <path
           d="M 1000 760 L 1000 1000 L 795 1000 C 824 950, 868 898, 916 848 C 948 814, 976 786, 1000 760 Z"
           fill="#DECFC2"
@@ -645,27 +698,6 @@ export function TulipEnvelopeBackdrop({
           d="M 0 12 C -14 2, -16 -10, -7 -13 C -2 -15, 0 -9, 0 -6 C 0 -9, 2 -15, 7 -13 C 16 -10, 14 2, 0 12 Z"
           fill="#B91D1B"
         />
-
-        {/* Top-Right Hand-Painted Red Tulips curving inward */}
-        <g transform={`rotate(${sway.toFixed(2)} 880 75)`}>
-          {/* Stems & leaves */}
-          <path d="M 852 88 C 802 142, 742 174, 656 184" fill="none" stroke="#1D4428" strokeWidth="7" strokeLinecap="round" />
-          <path d="M 852 88 C 822 150, 804 206, 782 268" fill="none" stroke="#1D4428" strokeWidth="7" strokeLinecap="round" />
-          <path d="M 850 90 C 788 112, 725 112, 672 92 C 728 100, 785 100, 850 90 Z" fill="#1E4A2B" />
-          <path d="M 852 94 C 858 164, 862 216, 876 266 C 846 218, 840 164, 852 94 Z" fill="#1A3F24" />
-          <RedTulipHead x={636} y={188} rotate={-96} scale={1.18} />
-          <RedTulipHead x={776} y={288} rotate={-166} scale={1.16} />
-        </g>
-
-        {/* Middle-Left Hand-Painted Red Tulips curving inward */}
-        <g transform={`rotate(${(-sway).toFixed(2)} 10 660)`}>
-          <path d="M -12 678 C 36 626, 62 572, 76 498" fill="none" stroke="#1D4428" strokeWidth="7" strokeLinecap="round" />
-          <path d="M -8 674 C 52 650, 102 628, 152 602" fill="none" stroke="#1D4428" strokeWidth="6.5" strokeLinecap="round" />
-          <path d="M 2 670 C 56 668, 106 672, 154 690 C 102 686, 52 682, 2 670 Z" fill="#1E4A2B" />
-          <path d="M 10 658 C 12 606, 18 552, 32 512 C 26 566, 22 612, 10 658 Z" fill="#1A3F24" />
-          <RedTulipHead x={78} y={482} rotate={4} scale={1.2} />
-          <RedTulipHead x={168} y={596} rotate={66} scale={1.0} />
-        </g>
       </svg>
     </div>
   );
@@ -693,153 +725,144 @@ export function VintageWaxEnvelope({
   const beatOpacity = Math.min(1, beatIn * 1.15) * beatFadeOut;
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-      {/* Top-Left Dark Burgundy Italic Serif Countdown Beat */}
-      {countdownLabel && (
-        <div
-          data-testid="scrapbook-countdown-beat"
-          className="absolute left-[22%] top-[19%] origin-center select-none will-change-transform"
+    <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-4">
+      {/* Centered Responsive Safe-Zone (max-w-[440px]) */}
+      <div className="relative aspect-square w-[min(92vw,440px)] max-h-[78dvh]">
+        {/* Top-Left Dark Burgundy Italic Serif Countdown Beat */}
+        {countdownLabel && (
+          <div
+            data-testid="scrapbook-countdown-beat"
+            className="absolute left-[18%] top-[14%] z-20 origin-center select-none will-change-transform"
+            style={{
+              opacity: beatOpacity,
+              transform: `translate3d(-50%, -50%, 0) scale(${beatPopScale.toFixed(3)})`,
+            }}
+          >
+            <span
+              className="block leading-none tracking-tight text-[#6B121C]"
+              style={{
+                fontFamily: "'Fraunces', Georgia, serif",
+                fontStyle: 'italic',
+                fontWeight: 500,
+                fontSize: 'clamp(34px, 9vmin, 62px)',
+                textShadow: '0 2px 10px rgba(107, 18, 28, 0.14)',
+              }}
+            >
+              {countdownLabel}
+            </span>
+          </div>
+        )}
+
+        {/* Centered Warm Beige Vintage Envelope + Glossy Crimson 'M' Wax Seal */}
+        <svg
+          data-testid="scrapbook-wax-envelope"
+          viewBox="150 230 700 540"
+          className="h-full w-full will-change-transform"
           style={{
-            opacity: beatOpacity,
-            transform: `translate3d(-50%, -50%, 0) scale(${beatPopScale.toFixed(3)})`,
+            opacity,
+            transform: `scale3d(${scale.toFixed(4)}, ${scale.toFixed(4)}, 1)`,
           }}
+          aria-hidden="true"
         >
-          <span
-            className="block leading-none tracking-tight text-[#6B121C]"
-            style={{
-              fontFamily: "'Fraunces', Georgia, serif",
-              fontStyle: 'italic',
-              fontWeight: 500,
-              fontSize: 'clamp(36px, 9.5vmin, 78px)',
-              textShadow: '0 2px 10px rgba(107, 18, 28, 0.14)',
-            }}
-          >
-            {countdownLabel}
-          </span>
-        </div>
-      )}
+          <defs>
+            <linearGradient id="envBody" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#DECBB8" />
+              <stop offset="55%" stopColor="#D7C2AE" />
+              <stop offset="100%" stopColor="#CBB39C" />
+            </linearGradient>
+            <linearGradient id="envTopFlap" x1="0%" y1="0%" x2="0%" y2="100%">
+              <stop offset="0%" stopColor="#E1D0BE" />
+              <stop offset="100%" stopColor="#CCB49E" />
+            </linearGradient>
+            <radialGradient id="waxSealGrad" cx="38%" cy="32%" r="65%">
+              <stop offset="0%" stopColor="#C8343B" />
+              <stop offset="45%" stopColor="#961B22" />
+              <stop offset="100%" stopColor="#660E14" />
+            </radialGradient>
+            <filter id="envDrop" x="-10%" y="-10%" width="120%" height="125%">
+              <feDropShadow dx="0" dy="14" stdDeviation="14" floodColor="#7A4C58" floodOpacity="0.26" />
+            </filter>
+            <filter id="waxDrop" x="-20%" y="-20%" width="140%" height="145%">
+              <feDropShadow dx="0" dy="6" stdDeviation="6" floodColor="#4E0D12" floodOpacity="0.35" />
+            </filter>
+          </defs>
 
-      {/* Centered Warm Beige Vintage Envelope + Glossy Crimson 'M' Wax Seal */}
-      <svg
-        data-testid="scrapbook-wax-envelope"
-        viewBox="0 0 1000 1000"
-        className="h-full w-full will-change-transform"
-        style={{
-          opacity,
-          transform: `scale3d(${scale.toFixed(4)}, ${scale.toFixed(4)}, 1)`,
-        }}
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id="envBody" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#DECBB8" />
-            <stop offset="55%" stopColor="#D7C2AE" />
-            <stop offset="100%" stopColor="#CBB39C" />
-          </linearGradient>
-          <linearGradient id="envTopFlap" x1="0%" y1="0%" x2="0%" y2="100%">
-            <stop offset="0%" stopColor="#E1D0BE" />
-            <stop offset="100%" stopColor="#CCB49E" />
-          </linearGradient>
-          <radialGradient id="waxSealGrad" cx="38%" cy="32%" r="65%">
-            <stop offset="0%" stopColor="#C8343B" />
-            <stop offset="45%" stopColor="#961B22" />
-            <stop offset="100%" stopColor="#660E14" />
-          </radialGradient>
-          <filter id="envDrop" x="-10%" y="-10%" width="120%" height="125%">
-            <feDropShadow dx="0" dy="14" stdDeviation="14" floodColor="#7A4C58" floodOpacity="0.26" />
-          </filter>
-          <filter id="waxDrop" x="-20%" y="-20%" width="140%" height="145%">
-            <feDropShadow dx="0" dy="6" stdDeviation="6" floodColor="#4E0D12" floodOpacity="0.35" />
-          </filter>
-        </defs>
+          <g filter="url(#envDrop)">
+            <path
+              d="M 218 338 C 218 328, 228 320, 242 320 L 758 320 C 772 320, 782 328, 782 338 L 782 642 C 782 670, 758 692, 728 692 L 272 692 C 242 692, 218 670, 218 642 Z"
+              fill="url(#envBody)"
+              stroke="#BBA18A"
+              strokeWidth="3"
+            />
+            <path
+              d="M 232 672 L 442 522 M 768 672 L 558 522"
+              stroke="#B69B84"
+              strokeWidth="3.5"
+              opacity="0.55"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 222 330 L 478 552 C 490 562, 510 562, 522 552 L 778 330 Z"
+              fill="#AE917A"
+              opacity="0.34"
+              transform="translate(0 8)"
+            />
+            <path
+              d="M 224 326 C 230 321, 238 320, 248 320 L 752 320 C 762 320, 770 321, 776 326 L 520 546 C 508 556, 492 556, 480 546 Z"
+              fill="url(#envTopFlap)"
+              stroke="#B89E87"
+              strokeWidth="2.6"
+            />
+          </g>
 
-        <g filter="url(#envDrop)">
-          {/* Main Vintage Folded Envelope Body */}
-          <path
-            d="M 218 338 C 218 328, 228 320, 242 320 L 758 320 C 772 320, 782 328, 782 338 L 782 642 C 782 670, 758 692, 728 692 L 272 692 C 242 692, 218 670, 218 642 Z"
-            fill="url(#envBody)"
-            stroke="#BBA18A"
-            strokeWidth="3"
-          />
-
-          {/* Subtle Lower Inner Fold Creases */}
-          <path
-            d="M 232 672 L 442 522 M 768 672 L 558 522"
-            stroke="#B69B84"
-            strokeWidth="3.5"
-            opacity="0.55"
-            strokeLinecap="round"
-          />
-
-          {/* Top Triangular Flap Shadow */}
-          <path
-            d="M 222 330 L 478 552 C 490 562, 510 562, 522 552 L 778 330 Z"
-            fill="#AE917A"
-            opacity="0.34"
-            transform="translate(0 8)"
-          />
-
-          {/* Top Triangular Flap */}
-          <path
-            d="M 224 326 C 230 321, 238 320, 248 320 L 752 320 C 762 320, 770 321, 776 326 L 520 546 C 508 556, 492 556, 480 546 Z"
-            fill="url(#envTopFlap)"
-            stroke="#B89E87"
-            strokeWidth="2.6"
-          />
-        </g>
-
-        {/* Glossy Crimson Wax Seal Embossed with Cursive 'M' */}
-        <g filter="url(#waxDrop)" transform="translate(500 554)">
-          {/* Organic melted wax outer silhouette */}
-          <path
-            d="M -3 -54 C 24 -58, 52 -38, 52 -8 C 54 22, 34 54, 4 56 C -26 58, -54 34, -52 2 C -50 -28, -32 -50, -3 -54 Z"
-            fill="url(#waxSealGrad)"
-          />
-          {/* Inner pressed ring */}
-          <circle cx="0" cy="0" r="39" fill="none" stroke="#6B0E14" strokeWidth="3.5" opacity="0.58" />
-          <circle cx="-1" cy="-1" r="36" fill="none" stroke="#DF5B61" strokeWidth="1.6" opacity="0.36" />
-          {/* Glossy wax highlight */}
-          <path
-            d="M -26 -24 C -16 -36, 0 -40, 14 -34"
-            fill="none"
-            stroke="#FFFFFF"
-            strokeWidth="4"
-            strokeLinecap="round"
-            opacity="0.28"
-          />
-          {/* Delicate Cursive 'M' Monogram */}
-          <text
-            x="0"
-            y="14"
-            textAnchor="middle"
-            fill="#56090E"
-            opacity="0.88"
-            style={{
-              fontFamily: "'Fraunces', Georgia, serif",
-              fontStyle: 'italic',
-              fontWeight: 600,
-              fontSize: '42px',
-            }}
-          >
-            {SCRAPBOOK_COPY.waxSealMonogram}
-          </text>
-          <text
-            x="-1"
-            y="13"
-            textAnchor="middle"
-            fill="#C73840"
-            opacity="0.5"
-            style={{
-              fontFamily: "'Fraunces', Georgia, serif",
-              fontStyle: 'italic',
-              fontWeight: 600,
-              fontSize: '42px',
-            }}
-          >
-            {SCRAPBOOK_COPY.waxSealMonogram}
-          </text>
-        </g>
-      </svg>
+          <g filter="url(#waxDrop)" transform="translate(500 554)">
+            <path
+              d="M -3 -54 C 24 -58, 52 -38, 52 -8 C 54 22, 34 54, 4 56 C -26 58, -54 34, -52 2 C -50 -28, -32 -50, -3 -54 Z"
+              fill="url(#waxSealGrad)"
+            />
+            <circle cx="0" cy="0" r="39" fill="none" stroke="#6B0E14" strokeWidth="3.5" opacity="0.58" />
+            <circle cx="-1" cy="-1" r="36" fill="none" stroke="#DF5B61" strokeWidth="1.6" opacity="0.36" />
+            <path
+              d="M -26 -24 C -16 -36, 0 -40, 14 -34"
+              fill="none"
+              stroke="#FFFFFF"
+              strokeWidth="4"
+              strokeLinecap="round"
+              opacity="0.28"
+            />
+            <text
+              x="0"
+              y="14"
+              textAnchor="middle"
+              fill="#56090E"
+              opacity="0.88"
+              style={{
+                fontFamily: "'Fraunces', Georgia, serif",
+                fontStyle: 'italic',
+                fontWeight: 600,
+                fontSize: '42px',
+              }}
+            >
+              {SCRAPBOOK_COPY.waxSealMonogram}
+            </text>
+            <text
+              x="-1"
+              y="13"
+              textAnchor="middle"
+              fill="#C73840"
+              opacity="0.5"
+              style={{
+                fontFamily: "'Fraunces', Georgia, serif",
+                fontStyle: 'italic',
+                fontWeight: 600,
+                fontSize: '42px',
+              }}
+            >
+              {SCRAPBOOK_COPY.waxSealMonogram}
+            </text>
+          </g>
+        </svg>
+      </div>
     </div>
   );
 }
@@ -861,11 +884,13 @@ export function TornParchmentNote({
   return (
     <div
       data-testid="scrapbook-parchment-note"
-      className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-[8%]"
+      className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-5"
     >
+      {/* Centered Responsive Safe-Zone (max-w-[440px]) */}
       <div
-        className="relative flex h-[84%] w-[76%] flex-col items-center justify-center px-[9%] py-[10%] text-center will-change-transform"
+        className="relative flex w-[min(86vw,440px)] max-h-[76dvh] flex-col items-center justify-center px-9 py-12 text-center will-change-transform sm:px-12 sm:py-14"
         style={{
+          aspectRatio: '760 / 840',
           opacity: unfoldProgress,
           transform: `translate3d(0, ${noteLiftY.toFixed(2)}px, 0) scale3d(${noteScale.toFixed(4)}, ${noteScale.toFixed(4)}, 1)`,
         }}
@@ -892,7 +917,6 @@ export function TornParchmentNote({
             </filter>
           </defs>
 
-          {/* Outer feathered sepia torn paper rim */}
           <path
             filter="url(#parchmentSoft)"
             d="M 28 24 C 120 12, 240 22, 378 14 C 520 8, 635 20, 732 22 C 746 140, 740 310, 748 440 C 742 580, 750 710, 734 818 C 625 830, 492 818, 376 826 C 245 832, 130 820, 26 816 C 14 690, 22 540, 14 410 C 20 270, 12 135, 28 24 Z"
@@ -900,7 +924,6 @@ export function TornParchmentNote({
             opacity="0.88"
           />
 
-          {/* Main inner warm parchment surface */}
           <path
             d="M 40 36 C 132 26, 246 34, 380 28 C 516 22, 626 32, 720 34 C 732 146, 726 312, 734 438 C 728 574, 734 700, 720 804 C 618 814, 490 804, 376 812 C 250 818, 138 806, 38 802 C 28 682, 34 536, 28 410 C 34 274, 26 144, 40 36 Z"
             fill="url(#parchmentSheet)"
@@ -919,7 +942,7 @@ export function TornParchmentNote({
           <span
             aria-hidden="true"
             className="mb-3 text-[#961B22] opacity-80"
-            style={{ fontSize: 'clamp(16px, 3vmin, 26px)' }}
+            style={{ fontSize: 'clamp(16px, 3vmin, 24px)' }}
           >
             ✦
           </span>
@@ -928,16 +951,16 @@ export function TornParchmentNote({
             style={{
               fontFamily: "'Fraunces', Georgia, serif",
               fontStyle: 'italic',
-              fontSize: 'clamp(20px, 4.4vmin, 38px)',
+              fontSize: 'clamp(20px, 4.6vmin, 32px)',
             }}
           >
             {SCRAPBOOK_COPY.noteHeading}
           </h2>
           <p
-            className="mt-4 max-w-[26ch] text-balance leading-relaxed text-[#4E242B]"
+            className="mt-4 max-w-[24ch] text-balance leading-relaxed text-[#4E242B]"
             style={{
               fontFamily: "'Fraunces', Georgia, serif",
-              fontSize: 'clamp(14px, 2.75vmin, 23px)',
+              fontSize: 'clamp(14px, 2.8vmin, 20px)',
             }}
           >
             {SCRAPBOOK_COPY.noteBody}
@@ -1071,9 +1094,10 @@ export function CrimsonDigicamScene({
       data-testid="scrapbook-scene-digicam"
       className="absolute inset-0 flex items-center justify-center overflow-hidden bg-[#8F0B0B]"
     >
-      {/* Scattered hand-painted cream-peach hearts gently bobbing */}
+      {/* Scattered hand-painted cream-peach hearts gently bobbing across full 100vw x 100dvh */}
       <svg
         viewBox="0 0 1000 1000"
+        preserveAspectRatio="xMidYMid slice"
         className="pointer-events-none absolute inset-0 h-full w-full"
         aria-hidden="true"
       >
@@ -1095,8 +1119,9 @@ export function CrimsonDigicamScene({
       {/* Center Retro Silver Canon Digicam (Back View, balanced around strict 1:1 square LCD) */}
       <div
         data-testid="scrapbook-canon-camera"
-        className="relative z-10 w-[82%] will-change-transform"
+        className="relative z-10 will-change-transform"
         style={{
+          width: 'min(88vw, 620px, calc(68dvh * 1.52))',
           aspectRatio: '760 / 500',
           transform: `translate3d(0, ${camFloatY.toFixed(2)}px, 0) rotate(-5.5deg) scale3d(${camScale.toFixed(4)}, ${camScale.toFixed(4)}, 1)`,
           opacity: clampUnit(entranceProgress * 1.35),
@@ -1416,6 +1441,7 @@ export function PastelCelebrationFinaleScene({
       {/* Floating Champagne-Gold & Blush Bokeh Sparkles + Minimal Pastel Confetti + Soft Golden 4-Point Stars */}
       <svg
         viewBox="0 0 1000 1000"
+        preserveAspectRatio="xMidYMid slice"
         className="pointer-events-none absolute inset-0 h-full w-full"
         aria-hidden="true"
       >
@@ -1489,7 +1515,7 @@ export function PastelCelebrationFinaleScene({
 
       {/* Clean Editorial Serif Celebratory Centerpiece */}
       <div
-        className="relative z-10 flex max-w-[84%] flex-col items-center px-6 text-center will-change-transform"
+        className="relative z-10 flex max-w-[min(88vw,560px)] flex-col items-center px-6 text-center will-change-transform"
         style={{
           opacity: easedEntrance,
           transform: `translate3d(0, ${cardLiftY.toFixed(2)}px, 0) scale3d(${cardScale.toFixed(4)}, ${cardScale.toFixed(4)}, 1)`,
@@ -1509,7 +1535,7 @@ export function PastelCelebrationFinaleScene({
           className="mt-4 text-balance font-semibold leading-[1.12] tracking-[-0.015em] text-[#4A192C]"
           style={{
             fontFamily: "'Fraunces', Georgia, serif",
-            fontSize: 'clamp(32px, 7.6vmin, 66px)',
+            fontSize: 'clamp(30px, 7.2vmin, 62px)',
             textShadow: '0 6px 24px rgba(142, 65, 96, 0.12)',
           }}
         >

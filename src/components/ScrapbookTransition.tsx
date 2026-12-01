@@ -348,16 +348,10 @@ export function ScrapbookTransition({ onComplete, onSkip }: ScrapbookTransitionP
         playsInline
       />
 
-      {/* Centered Responsive Aspect-Square Stage (100% proportional across phones, Redmi Pad 2 Pro & desktop) */}
+      {/* Full-Bleed Edge-to-Edge Viewport Stage (100vw x 100dvh, zero hard square edges) */}
       <div
         data-testid="scrapbook-stage"
-        className="relative aspect-square overflow-hidden shadow-[0_28px_80px_-20px_rgba(32,8,18,0.48)]"
-        style={{
-          width: 'min(100vw, 100dvh)',
-          height: 'min(100vw, 100dvh)',
-          maxWidth: '100vw',
-          maxHeight: '100dvh',
-        }}
+        className="relative h-[100dvh] w-screen overflow-hidden"
       >
         <ScrapbookStageLayers frame={frame} />
       </div>
