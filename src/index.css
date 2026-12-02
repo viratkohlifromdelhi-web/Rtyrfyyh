@@ -4586,9 +4586,10 @@ html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="midnight-bypass-modal"] {
 }
 
 /* ----------------------------------------------------------------------------
-   STAGE 2: FULL-HEIGHT WARM PASTEL STATIONERY INTRO VIDEO
-   Landscape: ~97dvh (~642px on Chrome 658px, ~690px on Instagram 706px)
-   Portrait: 94vw exact 16:9 stage centered in warm pastel stationery glow
+   STAGE 2: WARM PASTEL STATIONERY INTRO VIDEO (FULL HEADER + WINDOW BAR)
+   Portrait (800x1138 / 800x1234): Centered vertical stack (max-w 680px, gap 20px)
+   Landscape (1280x658 / 1280x706 / 1280x765): Compact spacing, 54dvh video frame,
+   all header text, 03 · 12 · 26 window bar, curtains, and bottom pill visible
    ---------------------------------------------------------------------------- */
 html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) {
   height: var(--rp-vh, 100dvh) !important;
@@ -4613,38 +4614,107 @@ html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only=
 
 html.redmi-pad-2-pro.redmi-pad-portrait [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) > div.relative.z-10 {
   gap: 20px !important;
-  padding: 16px 0 !important;
+  padding: calc(20px + env(safe-area-inset-top, 0px)) 28px calc(22px + env(safe-area-inset-bottom, 0px)) !important;
 }
 
 html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) > div.relative.z-10 {
-  gap: 12px !important;
-  padding: 10px 0 !important;
+  gap: 8px !important;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 24px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
 }
 
-html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) .stage-short-landscape-header,
+html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) .stage-short-landscape-header {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  text-align: center !important;
+  margin-bottom: 0 !important;
+  flex-shrink: 0 !important;
+}
+
+html.redmi-pad-2-pro.redmi-pad-portrait [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) .stage-short-landscape-header {
+  max-width: 680px !important;
+}
+
+html.redmi-pad-2-pro.redmi-pad-portrait [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) .stage-short-landscape-header > span {
+  font-size: 13.5px !important;
+  padding: 5px 16px !important;
+}
+
+html.redmi-pad-2-pro.redmi-pad-portrait [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) .stage-short-landscape-header h1 {
+  font-size: clamp(32px, 4.6vw, 40px) !important;
+  line-height: 1.12 !important;
+  margin-top: 12px !important;
+}
+
+html.redmi-pad-2-pro.redmi-pad-portrait [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) .stage-short-landscape-header p {
+  font-size: 17px !important;
+  line-height: 1.4 !important;
+  margin-top: 8px !important;
+  max-width: 560px !important;
+}
+
+html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) .stage-short-landscape-header {
+  max-width: 760px !important;
+}
+
+html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) .stage-short-landscape-header > span {
+  font-size: 11px !important;
+  line-height: 1.25 !important;
+  padding: 3px 12px !important;
+}
+
+html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) .stage-short-landscape-header h1 {
+  font-size: clamp(22px, 2.3vw, 28px) !important;
+  line-height: 1.12 !important;
+  margin-top: 5px !important;
+}
+
+html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) .stage-short-landscape-header p {
+  font-size: 13.5px !important;
+  line-height: 1.25 !important;
+  margin-top: 3px !important;
+  max-width: 640px !important;
+}
+
 html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-window-bar"] {
-  display: none !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+}
+
+html.redmi-pad-2-pro.redmi-pad-portrait [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-window-bar"] {
+  height: 28px !important;
+  padding-inline: 14px !important;
+}
+
+html.redmi-pad-2-pro.redmi-pad-portrait [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-window-bar"] > span {
+  font-size: 11.5px !important;
+}
+
+html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-window-bar"] {
+  height: 24px !important;
+  padding-inline: 12px !important;
 }
 
 html.redmi-pad-2-pro.redmi-pad-portrait [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-stage-wrapper"] {
-  width: 94vw !important;
-  max-width: 94vw !important;
-  max-height: calc(var(--rp-vh, 100dvh) - 110px) !important;
+  width: min(88vw, 680px) !important;
+  max-width: 680px !important;
+  max-height: none !important;
   height: auto !important;
-  flex-shrink: 1 !important;
+  flex-shrink: 0 !important;
 }
 
 html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-stage-wrapper"] {
-  width: min(94vw, calc((var(--rp-vh, 100dvh) - 82px) * 16 / 9)) !important;
-  max-width: 94vw !important;
-  max-height: calc(var(--rp-vh, 100dvh) - 82px) !important;
+  width: min(76vw, calc(54dvh * 16 / 9), calc((var(--rp-vh, 100dvh) - 210px) * 16 / 9), 760px) !important;
+  max-width: 760px !important;
+  max-height: none !important;
   height: auto !important;
   flex-shrink: 1 !important;
 }
 
 html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-video-frame"] {
-  border-radius: 20px !important;
-  border-color: rgba(217, 75, 125, 0.24) !important;
+  border-radius: 22px !important;
+  border-color: rgba(217, 75, 125, 0.26) !important;
   background-color: #FFFDFB !important;
   box-shadow: 0 22px 52px -18px rgba(58, 18, 51, 0.22), 0 0 0 1px rgba(230, 184, 92, 0.22) !important;
 }
@@ -4657,13 +4727,17 @@ html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only=
 html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-intro-video"] {
   background-color: #FFF6F9 !important;
   max-height: 100% !important;
-  width: auto !important;
+  width: 100% !important;
   margin-inline: auto !important;
   object-fit: contain !important;
 }
 
-html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-stage-wrapper"] > div:has([data-testid="theatre-curtain-rod"]) {
-  top: -4px !important;
+html.redmi-pad-2-pro.redmi-pad-portrait [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-stage-wrapper"] > div:has([data-testid="theatre-curtain-rod"]) {
+  top: 23px !important;
+}
+
+html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-stage-wrapper"] > div:has([data-testid="theatre-curtain-rod"]) {
+  top: 19px !important;
 }
 
 html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) .stage-short-landscape-footer {
@@ -4673,7 +4747,14 @@ html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only=
   min-height: 0 !important;
   flex-shrink: 0 !important;
   z-index: 60 !important;
-  gap: 8px !important;
+  gap: 10px !important;
+}
+
+html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) .stage-short-landscape-footer {
+  flex-direction: row !important;
+  flex-wrap: nowrap !important;
+  align-items: center !important;
+  justify-content: center !important;
 }
 
 html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-caption"] {
@@ -4681,22 +4762,29 @@ html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only=
   transform: none !important;
   margin: 0 auto !important;
   flex-shrink: 0 !important;
-  padding: 7px 18px !important;
+  padding: 10px 24px !important;
   border-radius: 999px !important;
-  background: rgba(255, 253, 249, 0.88) !important;
+  background: rgba(255, 253, 249, 0.9) !important;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(217, 75, 125, 0.25) !important;
   color: #3A1233 !important;
   box-shadow: 0 8px 22px -12px rgba(58, 18, 51, 0.22) !important;
-  font-size: 14px !important;
+  font-size: 16px !important;
   letter-spacing: 0.01em !important;
   word-spacing: 0.04em !important;
   white-space: nowrap;
 }
 
+html.redmi-pad-2-pro.redmi-pad-landscape [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-caption"] {
+  padding: 8px 20px !important;
+  font-size: 14.5px !important;
+}
+
 html.redmi-pad-2-pro [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-sound-btn"] {
   pointer-events: auto !important;
+  font-size: 13.5px !important;
+  padding: 9px 22px !important;
 }
 
 /* ----------------------------------------------------------------------------
@@ -5363,16 +5451,17 @@ html.redmi-pad-2-pro.pwa-standalone [data-testid="midnight-lock-overlay"] .card-
 }
 
 html.redmi-pad-2-pro.pwa-standalone.redmi-pad-landscape [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-stage-wrapper"] {
-  height: calc(100dvh - 74px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
-  max-height: calc(100dvh - 74px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
-  width: min(96vw, calc((100dvh - 74px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 16 / 9)) !important;
-  max-width: 96vw !important;
+  height: auto !important;
+  max-height: none !important;
+  width: min(76vw, calc(54dvh * 16 / 9), calc((100dvh - 210px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) * 16 / 9), 760px) !important;
+  max-width: 760px !important;
 }
 
 html.redmi-pad-2-pro.pwa-standalone.redmi-pad-portrait [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-stage-wrapper"] {
-  width: 94vw !important;
-  max-width: 94vw !important;
-  max-height: calc(100dvh - 96px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+  width: min(88vw, 680px) !important;
+  max-width: 680px !important;
+  height: auto !important;
+  max-height: none !important;
 }
 
 html.redmi-pad-2-pro.pwa-standalone [data-testid="theatre-intro-overlay"]:not([data-audio-only="true"]) [data-testid="theatre-intro-video"] {
