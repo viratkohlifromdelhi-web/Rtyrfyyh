@@ -232,6 +232,11 @@ function BirthdayWebsiteShell({
   const enteredOriginForRunRef = useRef(false);
   const originExitHandledRef = useRef(false);
   const scrapbookExitHandledRef = useRef(false);
+  const scrapbookModeRef = useRef<'pipeline' | 'replay'>('pipeline');
+  const [isScrapbookReplay, setIsScrapbookReplay] = useState(false);
+  const savedScrapbookScrollYRef = useRef(0);
+  const savedScrapbookBgmModeRef = useRef<BgmPlaybackMode>(DEFAULT_BGM_MODE);
+  const wasMusicPlayingBeforeScrapbookReplayRef = useRef(false);
   const originStoryModeRef = useRef<'pipeline' | 'replay'>('pipeline');
   const wasMusicPlayingBeforeReplayRef = useRef(false);
   const savedReplayScrollYRef = useRef(0);
@@ -367,9 +372,16 @@ function BirthdayWebsiteShell({
       if (pendingReplayRestoreScrollRef.current !== null) {
         const targetY = pendingReplayRestoreScrollRef.current;
         pendingReplayRestoreScrollRef.current = null;
-        window.scrollTo({ top: targetY, left: 0, behavior: 'auto' });
+        window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
+        window.requestAnimationFrame(() => {
+          try {
+            window.scrollTo({ top: targetY, left: 0, behavior: 'instant' });
+          } catch {
+            // silent
+          }
+        });
       } else {
-        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
       }
     } catch {
       // silent
@@ -655,12 +667,15 @@ function BirthdayWebsiteShell({
         return;
       }
 
-      // Pipeline Mode (Initial Watch): Stage 3 -> Stage 3.5 (14.8s Animated Scrapbook Finale) -> Stage 4
+      // Pipeline Mode (Initial Watch): Stage 3 -> Stage 3.5 (34.0s Interactive Scrapbook Finale) -> Stage 4
       setShouldPreMountMain(true);
+      scrapbookModeRef.current = 'pipeline';
+      setIsScrapbookReplay(false);
       scrapbookExitHandledRef.current = false;
       stageRef.current = 'scrapbook';
       setShowOriginStory(false);
       setStage('scrapbook');
+      setCurtainCompletedAtMs(null);
       setScrapbookRunId((n) => n + 1);
       setShowScrapbook(true);
       try {
@@ -678,6 +693,71 @@ function BirthdayWebsiteShell({
       scrapbookExitHandledRef.current = true;
       clearBridgeTimers();
 
+      const mode = scrapbookModeRef.current;
+      scrapbookModeRef.current = 'pipeline';
+      setIsScrapbookReplay(false);
+
+      // Replay Scrapbook return: restore exact Stage 4 scroll position, active BGM mode (~2.0s crossfade),
+      // and Modino without losing any puzzle, vault, or coupon progress.
+      if (mode === 'replay') {
+        try {
+          if (outcome.kind === 'completed') {
+            trackEvent('scrapbook_completed', 'Stage 4 Scrapbook Replay', {
+              durationMs: 34000,
+              replay: true,
+            });
+          } else {
+            trackEvent('scrapbook_skipped', 'Stage 4 Scrapbook Replay', {
+              skippedAtMs: Math.round(outcome.skippedAtMs),
+              replay: true,
+            });
+          }
+        } catch {
+          // silent analytics fallback
+        }
+
+        const restoreMode = savedScrapbookBgmModeRef.current;
+        const shouldResumeMusic = wasMusicPlayingBeforeScrapbookReplayRef.current;
+        wasMusicPlayingBeforeScrapbookReplayRef.current = false;
+
+        if (shouldResumeMusic) {
+          try {
+            void bgMusicPlayer.handoffScrapbookToStage4(2000).then(() => {
+              if (restoreMode !== DEFAULT_BGM_MODE) {
+                bgMusicPlayer.setBgmMode(restoreMode);
+              }
+            });
+          } catch {
+            // silent fallback
+          }
+        } else {
+          try {
+            bgMusicPlayer.stopScrapbookSoundtrack();
+          } catch {
+            // silent fallback
+          }
+        }
+
+        const targetScrollY = savedScrapbookScrollYRef.current;
+        pendingReplayRestoreScrollRef.current = targetScrollY;
+        stageRef.current = 'main';
+        setShowScrapbook(false);
+        setStage('main');
+        setSiteRevealed(true);
+        setVisualExitDone(true);
+        setHasReachedMainStage(true);
+        setBridgeTransition(null);
+
+        window.requestAnimationFrame(() => {
+          try {
+            window.scrollTo({ top: targetScrollY, left: 0, behavior: 'instant' });
+          } catch {
+            // silent
+          }
+        });
+        return;
+      }
+
       // Defensive audio stop for any trailing intro video
       theatreOverlayRef.current?.interruptTrailingAudio(STAGE3_AUDIO_INTERRUPT_FADE_MS);
 
@@ -694,7 +774,7 @@ function BirthdayWebsiteShell({
 
       try {
         if (outcome.kind === 'completed') {
-          trackEvent('scrapbook_completed', 'Stage 3.5 Scrapbook Finale', { durationMs: 14800 });
+          trackEvent('scrapbook_completed', 'Stage 3.5 Scrapbook Finale', { durationMs: 34000 });
         } else {
           trackEvent('scrapbook_skipped', 'Stage 3.5 Scrapbook Finale', {
             skippedAtMs: Math.round(outcome.skippedAtMs),
@@ -704,7 +784,7 @@ function BirthdayWebsiteShell({
         // silent analytics fallback
       }
 
-      // Seamless zero-gap DJ crossfade from Stage 3.5 Be My Baby (~1:22) into Stage 4 Classic Milky
+      // Seamless zero-gap DJ crossfade from Stage 3.5 Be My Baby (~1:41) into Stage 4 Classic Milky
       const handoffFadeMs =
         outcome.kind === 'skipped'
           ? SCRAPBOOK_SKIP_HANDOFF_CROSSFADE_MS
@@ -757,6 +837,31 @@ function BirthdayWebsiteShell({
     },
     [finishScrapbook],
   );
+
+  const handleReplayScrapbook = useCallback(() => {
+    haptics.tap();
+    soundEngine.playBubbleClick(1.06);
+    try {
+      trackEvent('scrapbook_started', 'Stage 4 Scrapbook Replay', { replay: true });
+    } catch {
+      // silent
+    }
+    try {
+      savedScrapbookScrollYRef.current = window.scrollY || 0;
+    } catch {
+      savedScrapbookScrollYRef.current = 0;
+    }
+
+    const snap = bgMusicPlayer.getSnapshot();
+    savedScrapbookBgmModeRef.current = bgMusicPlayer.getBgmMode();
+    wasMusicPlayingBeforeScrapbookReplayRef.current = Boolean(snap.isPlaying);
+
+    scrapbookModeRef.current = 'replay';
+    setIsScrapbookReplay(true);
+    scrapbookExitHandledRef.current = false;
+    setScrapbookRunId((n) => n + 1);
+    setShowScrapbook(true);
+  }, []);
 
   const handleOriginStoryComplete = useCallback(() => {
     finishOriginStory({ kind: 'completed' });
@@ -944,6 +1049,7 @@ function BirthdayWebsiteShell({
       {showScrapbook && (
         <ScrapbookTransition
           key={scrapbookRunId}
+          isReplay={isScrapbookReplay}
           onComplete={handleScrapbookComplete}
           onSkip={handleScrapbookSkip}
         />
@@ -1105,6 +1211,18 @@ function BirthdayWebsiteShell({
             <PhotoJigsawSection onCompleteConfetti={handleCelebrationBurst} />
           </Suspense>
 
+          {/* Compact Stage 4 Keepsake Toolbar: Replay 34s Interactive Scrapbook Anytime */}
+          <div className="relative z-[2] mx-auto -mt-3 mb-4 flex max-w-[var(--card-max)] justify-center px-4">
+            <button
+              type="button"
+              data-testid="replay-scrapbook-btn"
+              onClick={handleReplayScrapbook}
+              className="inline-flex min-h-[40px] cursor-pointer items-center justify-center gap-2 rounded-full border border-[#EAC5D6] bg-gradient-to-r from-[#FFFDF9] via-[#FFF6FA] to-[#FCEEF4] px-4 py-1.5 text-[12.5px] font-semibold tracking-wide text-[#5E234E] shadow-[0_8px_20px_-10px_rgba(176,62,106,0.34)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#D94B7D]/55 hover:shadow-[0_12px_24px_-10px_rgba(217,75,125,0.36)] active:scale-95 sm:px-5 sm:text-[13.5px]"
+            >
+              <span>Replay Scrapbook 🎞️</span>
+            </button>
+          </div>
+
           {/* 12. The Infinity Gift Vault (6 Avengers Infinity Stones + ₹250 Reveal) */}
           <Suspense fallback={<SectionPlaceholder id="infinity-vault" minHeight={680} />}>
             <InfinityVaultSection
@@ -1238,13 +1356,14 @@ function BirthdayWebsiteShell({
 
       {isMainStageActive && <FloatingConfettiButton onPop={handleBurstConfetti} />}
 
-      {(shouldPreMountMain || hasReachedMainStage) && (
+      {stage === 'main' && !showScrapbook && isMainStageActive && hasReachedMainStage && (
         <Suspense fallback={null}>
           <ModinoPet
+            key={`stage4-modino-${scrapbookRunId}`}
             isSiteRevealed={isMainStageActive}
             isCurtainComplete={visualExitDone && bridgeTransition === null}
             curtainCompletedAtMs={curtainCompletedAtMs}
-            entranceDelayMs={STAGE3_TO_MAIN_TIMING.modinoDelayAfterCurtainMs}
+            entranceDelayMs={1800}
             isBlockedByOverlay={
               isIntroVisualActive ||
               showOriginStory ||

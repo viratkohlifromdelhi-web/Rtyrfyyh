@@ -265,6 +265,7 @@ export function ModinoPet({
   const [liveAnimKey, setLiveAnimKey] = useState(0);
   const [liveConfetti, setLiveConfetti] = useState<LiveConfettiParticle[]>([]);
   const [hasEntered, setHasEntered] = useState(isPreMidnight);
+  const [entranceSettled, setEntranceSettled] = useState(isPreMidnight);
   const [isTabHidden, setIsTabHidden] = useState(
     () => typeof document !== 'undefined' && document.hidden,
   );
@@ -906,8 +907,24 @@ export function ModinoPet({
       hasGreetedRef.current = false;
       hasEnteredRef.current = false;
       setHasEntered(false);
+      setEntranceSettled(false);
     }
   }, [curtainCompletedAtMs, isPreMidnight]);
+
+  // Clear the Stage 4 entrance transform layer cleanly once the soft spring pop-in finishes
+  useEffect(() => {
+    if (isPreMidnight) return;
+    if (!hasEntered) {
+      setEntranceSettled(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setEntranceSettled(true);
+    }, prefersReducedMotion() ? 280 : 620);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [hasEntered, isPreMidnight]);
 
   // Staggered entrance + signature welcome greeting strictly 2.0s AFTER silk curtain completion.
   // In 'pre_midnight' mode, Modino enters immediately on the centered spotlight stage.
@@ -2401,11 +2418,7 @@ export function ModinoPet({
       className={
         isPreMidnight
           ? `relative ${isMiniMenuOpen ? 'z-[75]' : 'z-[30]'} flex flex-col items-center justify-center select-none`
-          : `pointer-events-none fixed ${isMiniMenuOpen ? 'z-[75]' : 'z-[36]'} flex flex-col items-start ${
-              hasEntered
-                ? 'animate-modino-entrance opacity-100'
-                : 'translate-y-[22px] opacity-0'
-            }`
+          : `pointer-events-none fixed ${isMiniMenuOpen ? 'z-[75]' : 'z-[36]'} flex flex-col items-start`
       }
       style={
         isPreMidnight
@@ -2413,6 +2426,19 @@ export function ModinoPet({
           : {
               left: 'calc(clamp(10px, 2.2vmin, 24px) + var(--safe-left))',
               bottom: 'calc(clamp(12px, 2.2vmin, 24px) + var(--safe-bottom))',
+              transformOrigin: 'center bottom',
+              opacity: hasEntered ? 1 : 0,
+              ...(entranceSettled
+                ? {}
+                : {
+                    transform: hasEntered
+                      ? 'translate3d(0, 0, 0) scale(1)'
+                      : 'translate3d(0, 24px, 0) scale(0.7)',
+                    transition: prefersReducedMotion()
+                      ? 'opacity 260ms ease-out'
+                      : 'opacity 420ms cubic-bezier(0.22, 1, 0.36, 1), transform 560ms cubic-bezier(0.34, 1.56, 0.64, 1)',
+                    willChange: 'transform, opacity',
+                  }),
             }
       }
     >
