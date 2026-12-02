@@ -113,7 +113,7 @@ export function trackEvent(
     return;
   }
 
-  if (preBootQueue.length < 40) {
+  if (preBootQueue.length < 200) {
     preBootQueue.push({
       eventType,
       elementName,

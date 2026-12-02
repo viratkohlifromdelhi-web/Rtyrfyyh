@@ -1,26 +1,37 @@
 /**
- * Pure domain constants, state transitions, 60fps orbital deceleration math,
- * Thanos-snap dust particle engine, and localStorage persistence helpers for
+ * Pure domain constants, hardcoded Flipkart e-Gift Card details, 60fps orbital math,
+ * cinematic disintegration helpers, and localStorage persistence for
  * "The Infinity Gift Vault" section.
  */
 
-export const VAULT_STORAGE_KEY = 'morgan_infinity_vault_v1';
+export const VAULT_STORAGE_KEY = 'morgan_vault_claimed_v2';
+export const LEGACY_VAULT_STORAGE_KEY = 'morgan_infinity_vault_v1';
 export const SUMMARY_CONSUMED_KEY = 'morgan_summary_consumed_v1';
 export const VAULT_CUSTOM_CODE_STORAGE_KEY = 'infinity_vault_custom_code_v1';
-export const VAULT_UNLOCK_CODE = '1845';
-export const VAULT_RESET_CODE = '9876';
-export const VAULT_OWNER_EDIT_CODE = '1507';
+export const VAULT_CLAIM_RESET_EVENT = 'morgan-vault-claim-reset';
+
+/** Hardcoded permanent Flipkart Gift Card details (ZERO visible dashes) */
+export const FLIPKART_GIFT_CARD_CODE_RAW = '6000170575099229';
+export const FLIPKART_GIFT_CARD_CODE_DISPLAY = '6000 1705 7509 9229';
+export const FLIPKART_GIFT_CARD_PIN = '299955';
+export const FLIPKART_GIFT_CARD_BRAND = 'Flipkart';
+
 export const VAULT_CUSTOM_CODE_MIN_LEN = 16;
 export const VAULT_CUSTOM_CODE_MAX_LEN = 20;
 export const RIGGED_GIFT_VALUE = 250;
 export const RIGGED_GIFT_DISPLAY = '₹250';
-export const CLAIMED_DATE_LABEL = '3 Dec';
+export const CLAIMED_DATE_LABEL = '03 Dec 2026';
 
 export const PRIZE_POOL_TIERS = ['₹50', '₹100', '₹150', '₹250', '₹500', '₹1,000'] as const;
 
-export const ORBIT_BASE_SPEED_RAD = 1.5; // rad/s smooth orbital rotation
-export const ORBIT_STOP_DURATION_SEC = 1.4; // cubic ease-out deceleration duration
+export const ORBIT_BASE_SPEED_RAD = 1.05; // smooth regal orbital rotation
+export const ORBIT_STOP_DURATION_SEC = 1.4;
 export const MAX_VAULT_DT_SEC = 0.05;
+
+/** 5.2-second 3-phase cinematic stones-to-dust timeline (ms) */
+export const DISINTEGRATION_PHASE1_END_MS = 1400; // 0.0s -> 1.4s gather + filaments + fracture cracks
+export const DISINTEGRATION_PHASE2_END_MS = 4100; // 1.4s -> 4.1s (2.7s) slow-motion edge-inward erosion
+export const DISINTEGRATION_TOTAL_MS = 5200; // 4.1s -> 5.2s golden bloom coalescence
 
 export type InfinityStoneId = 'space' | 'mind' | 'reality' | 'power' | 'time' | 'soul';
 
@@ -41,83 +52,85 @@ export const INFINITY_STONES: readonly InfinityStoneSpec[] = [
   {
     id: 'space',
     name: 'Space Stone',
-    core: '#F0FAFF',
-    bodyStart: '#2A9BFF',
-    bodyEnd: '#08349C',
-    darkEdge: '#03154A',
-    aura: '#38A7FF',
-    glow: 'rgba(56, 167, 255, 0.72)',
-    sparkColor: '#BCE7FF',
-    dustPalette: ['#F0FAFF', '#64BEFF', '#2A9BFF', '#08349C'],
+    core: '#EFF6FF',
+    bodyStart: '#3B82F6',
+    bodyEnd: '#1D4ED8',
+    darkEdge: '#0B1D51',
+    aura: '#3B82F6',
+    glow: 'rgba(59, 130, 246, 0.72)',
+    sparkColor: '#BFDBFE',
+    dustPalette: ['#EFF6FF', '#93C5FD', '#3B82F6', '#1D4ED8'],
   },
   {
     id: 'mind',
     name: 'Mind Stone',
-    core: '#FFFFF0',
-    bodyStart: '#FFD538',
-    bodyEnd: '#C97B00',
-    darkEdge: '#5E3300',
-    aura: '#FFCC33',
-    glow: 'rgba(255, 204, 51, 0.72)',
-    sparkColor: '#FFF3B0',
-    dustPalette: ['#FFFFF0', '#FFE26A', '#FFD538', '#C97B00'],
+    core: '#FEFCE8',
+    bodyStart: '#FACC15',
+    bodyEnd: '#CA8A04',
+    darkEdge: '#5E3B00',
+    aura: '#FACC15',
+    glow: 'rgba(250, 204, 21, 0.72)',
+    sparkColor: '#FEF08A',
+    dustPalette: ['#FEFCE8', '#FDE047', '#FACC15', '#CA8A04'],
   },
   {
     id: 'reality',
     name: 'Reality Stone',
-    core: '#FFF0F2',
-    bodyStart: '#F21B38',
-    bodyEnd: '#8C0018',
-    darkEdge: '#3D000A',
-    aura: '#FF2947',
-    glow: 'rgba(255, 41, 71, 0.72)',
-    sparkColor: '#FF94A3',
-    dustPalette: ['#FFF0F2', '#FF5970', '#F21B38', '#8C0018'],
+    core: '#FEF2F2',
+    bodyStart: '#EF4444',
+    bodyEnd: '#B91C1C',
+    darkEdge: '#450A0A',
+    aura: '#EF4444',
+    glow: 'rgba(239, 68, 68, 0.72)',
+    sparkColor: '#FCA5A5',
+    dustPalette: ['#FEF2F2', '#F87171', '#EF4444', '#B91C1C'],
   },
   {
     id: 'power',
     name: 'Power Stone',
-    core: '#FAF0FF',
-    bodyStart: '#B238FF',
-    bodyEnd: '#5B00B5',
-    darkEdge: '#250052',
-    aura: '#BD4DFF',
-    glow: 'rgba(189, 77, 255, 0.72)',
-    sparkColor: '#E2B3FF',
-    dustPalette: ['#FAF0FF', '#CE78FF', '#B238FF', '#5B00B5'],
+    core: '#FAF5FF',
+    bodyStart: '#A855F7',
+    bodyEnd: '#7E22CE',
+    darkEdge: '#2E1065',
+    aura: '#A855F7',
+    glow: 'rgba(168, 85, 247, 0.72)',
+    sparkColor: '#E9D5FF',
+    dustPalette: ['#FAF5FF', '#D8B4FE', '#A855F7', '#7E22CE'],
   },
   {
     id: 'time',
     name: 'Time Stone',
-    core: '#EEFFF6',
-    bodyStart: '#0CE67E',
-    bodyEnd: '#00753A',
-    darkEdge: '#00331A',
-    aura: '#19F08A',
-    glow: 'rgba(25, 240, 138, 0.72)',
-    sparkColor: '#96FFCC',
-    dustPalette: ['#EEFFF6', '#59F5AA', '#0CE67E', '#00753A'],
+    core: '#ECFDF5',
+    bodyStart: '#10B981',
+    bodyEnd: '#047857',
+    darkEdge: '#022C22',
+    aura: '#10B981',
+    glow: 'rgba(16, 185, 129, 0.72)',
+    sparkColor: '#A7F3D0',
+    dustPalette: ['#ECFDF5', '#6EE7B7', '#10B981', '#047857'],
   },
   {
     id: 'soul',
     name: 'Soul Stone',
-    core: '#FFF6E8',
-    bodyStart: '#FF8811',
-    bodyEnd: '#BA4000',
-    darkEdge: '#521800',
-    aura: '#FF9124',
-    glow: 'rgba(255, 145, 36, 0.72)',
-    sparkColor: '#FFCA8A',
-    dustPalette: ['#FFF6E8', '#FFB057', '#FF8811', '#BA4000'],
+    core: '#FFF7ED',
+    bodyStart: '#F97316',
+    bodyEnd: '#C2410C',
+    darkEdge: '#431407',
+    aura: '#F97316',
+    glow: 'rgba(249, 115, 22, 0.72)',
+    sparkColor: '#FED7AA',
+    dustPalette: ['#FFF7ED', '#FDBA74', '#F97316', '#C2410C'],
   },
 ] as const;
 
 export interface VaultClaimRecord {
   claimed: boolean;
   code: string;
+  pin: string;
   stoneName: string;
   stoneId: InfinityStoneId;
   claimedOn: string;
+  claimedAtMs: number;
 }
 
 export interface OneTimeSummaryGiftData {
@@ -128,8 +141,6 @@ export interface OneTimeSummaryGiftData {
   stoneColor: string;
   stoneGlow: string;
 }
-
-export type PasscodeResolution = 'unlock' | 'alreadyClaimed' | 'reset' | 'ownerEdit' | 'wrong';
 
 export interface DustParticle {
   x: number;
@@ -146,6 +157,9 @@ export interface DustParticle {
   curlFreq: number;
   curlAmp: number;
   delaySec: number;
+  kind?: 'mote' | 'shard' | 'ember';
+  rotation?: number;
+  rotSpeed?: number;
 }
 
 export interface StorageLike {
@@ -160,38 +174,14 @@ export function clampVaultDt(dtMs: number): number {
 }
 
 /**
- * Evaluates a 4-digit passcode against the vault rules:
- * - '9876' ALWAYS resets the vault (even if already claimed).
- * - '1507' ALWAYS opens the discreet Owner Gift Code Editor.
- * - '1845' unlocks if unclaimed, or routes to 'alreadyClaimed' if already claimed.
- * - Any other code returns 'wrong'.
- */
-export function evaluateVaultPasscode(
-  rawCode: string,
-  existingClaim: VaultClaimRecord | null,
-): PasscodeResolution {
-  const normalized = rawCode.trim();
-  if (normalized === VAULT_RESET_CODE) {
-    return 'reset';
-  }
-  if (normalized === VAULT_OWNER_EDIT_CODE) {
-    return 'ownerEdit';
-  }
-  if (normalized === VAULT_UNLOCK_CODE) {
-    return existingClaim?.claimed ? 'alreadyClaimed' : 'unlock';
-  }
-  return 'wrong';
-}
-
-/**
- * Normalizes owner-entered real gift card codes: uppercase + whitespace stripped.
+ * Normalizes alphanumeric gift card codes: uppercase + whitespace stripped.
  */
 export function sanitizeVaultGiftCode(raw: string): string {
   return raw.toUpperCase().replace(/\s+/g, '');
 }
 
 /**
- * Strict validator for real gift card codes: 16 to 20 uppercase alphanumeric characters (A-Z, 0-9).
+ * Validator for 16 to 20 uppercase alphanumeric characters (A-Z, 0-9).
  */
 export function isValidVaultGiftCode(raw: string): boolean {
   const clean = sanitizeVaultGiftCode(raw);
@@ -199,9 +189,8 @@ export function isValidVaultGiftCode(raw: string): boolean {
 }
 
 /**
- * Formats a real 16-20 char alphanumeric code into clean 4-character space-separated groups
- * (e.g. "ABCD EFGH IJKL MNOP") with ZERO dashes.
- * For legacy 12-digit placeholder codes, preserves clean middle-dot grouping with zero dashes.
+ * Formats a 16-20 char alphanumeric code into clean 4-character space-separated groups
+ * (e.g. "6000 1705 7509 9229") with ZERO visible dashes.
  */
 export function formatVaultGiftCodeDisplay(raw: string): string {
   const clean = sanitizeVaultGiftCode(raw);
@@ -216,9 +205,7 @@ export function formatVaultGiftCodeDisplay(raw: string): string {
 }
 
 /**
- * Returns the exact raw string copied to the clipboard:
- * - For real 16-20 char alphanumeric codes: exact raw uppercase alphanumeric string (zero spaces/dashes).
- * - For 12-digit placeholder codes: clean formatted code.
+ * Returns the exact raw string copied to the clipboard (zero spaces, zero dashes).
  */
 export function getRawCopyableVaultCode(raw: string): string {
   const clean = sanitizeVaultGiftCode(raw);
@@ -263,10 +250,6 @@ export function writeLocalCustomVaultCode(
   }
 }
 
-/**
- * Strict rigged outcome: regardless of which of the 6 Infinity Stones is picked,
- * the revealed gift card value is ALWAYS ₹250.
- */
 export function resolveVaultRewardValue(_stoneId: InfinityStoneId): number {
   return RIGGED_GIFT_VALUE;
 }
@@ -275,29 +258,6 @@ export function getStoneById(stoneId: InfinityStoneId): InfinityStoneSpec {
   return INFINITY_STONES.find((s) => s.id === stoneId) ?? INFINITY_STONES[0];
 }
 
-/**
- * Generates a realistic 12-digit gift card code formatted in 3 groups of 4 digits
- * (e.g. "4829 · 7104 · 9362").
- */
-export function generateGiftCardCode(rng: () => number = Math.random): string {
-  const groups: string[] = [];
-  for (let g = 0; g < 3; g++) {
-    let chunk = '';
-    for (let d = 0; d < 4; d++) {
-      // Avoid leading 0 on first digit for cleaner realistic look
-      const min = g === 0 && d === 0 ? 1 : 0;
-      const span = 10 - min;
-      const digit = min + Math.floor(Math.max(0, Math.min(0.999999, rng())) * span);
-      chunk += String(digit);
-    }
-    groups.push(chunk);
-  }
-  return groups.join(' · ');
-}
-
-/**
- * Cubic ease-out angular deceleration curve from ORBIT_BASE_SPEED_RAD -> 0 over 1.4s.
- */
 export function computeStoppingAngularVelocity(
   elapsedSec: number,
   startSpeedRad = ORBIT_BASE_SPEED_RAD,
@@ -325,7 +285,8 @@ export function computeStoneOrbitPosition(
 }
 
 /**
- * Spawns shimmering Thanos-snap dust/ash particles directly at a stone's canvas coordinates.
+ * Spawns luminous color-tinted ash motes, crystalline micro-shards, and glowing golden embers
+ * for the slow-motion edge-inward stone disintegration.
  */
 export function spawnStoneDustParticles(params: {
   cx: number;
@@ -339,22 +300,39 @@ export function spawnStoneDustParticles(params: {
   const rng = params.rng ?? Math.random;
   const isChosen = params.intensity === 'chosen';
   const out: DustParticle[] = [];
+  const goldenEmbers = ['#FFF8DC', '#FDE68A', '#F59E0B', '#FBBF24'];
 
   for (let i = 0; i < params.count; i++) {
     const angle = rng() * Math.PI * 2;
-    const dist = Math.sqrt(rng()) * params.spreadPx;
+    // Bias initial spawn toward the outer ring so erosion reads edge-inward
+    const radialNorm = 0.25 + Math.pow(rng(), 0.65) * 0.85;
+    const dist = radialNorm * params.spreadPx;
     const x = params.cx + Math.cos(angle) * dist;
     const y = params.cy + Math.sin(angle) * dist;
 
-    // Organic Thanos-snap drift: mostly upward & rightward with varied grain speeds
-    const driftSpeed = isChosen ? 38 + rng() * 95 : 26 + rng() * 68;
-    const vx = (isChosen ? 18 : 24) + rng() * (isChosen ? 62 : 52) + Math.cos(angle) * (isChosen ? 28 : 10);
-    const vy = -driftSpeed + (rng() - 0.5) * 20;
+    const roll = rng();
+    const kind: 'mote' | 'shard' | 'ember' =
+      roll < 0.26 ? 'ember' : roll < 0.54 ? 'shard' : 'mote';
 
-    const initialSize = isChosen ? 1.5 + rng() * 3.1 : 1.2 + rng() * 2.5;
-    const maxLifeSec = isChosen ? 0.75 + rng() * 0.65 : 0.65 + rng() * 0.6;
-    const delaySec = isChosen ? rng() * 0.14 : rng() * 0.24;
-    const colorIdx = Math.floor(rng() * params.palette.length);
+    const driftUp = isChosen ? 34 + rng() * 68 : 26 + rng() * 58;
+    const vx = 18 + rng() * 52 + Math.cos(angle) * (kind === 'shard' ? 22 : 10);
+    const vy = -driftUp + (rng() - 0.5) * 16;
+
+    const initialSize =
+      kind === 'shard'
+        ? 2.2 + rng() * 3.4
+        : kind === 'ember'
+          ? 1.6 + rng() * 2.8
+          : 1.3 + rng() * 2.4;
+
+    // Long, lush slow-motion lifetime across Phase 2 & Phase 3
+    const maxLifeSec = kind === 'ember' ? 1.85 + rng() * 1.15 : 1.45 + rng() * 1.05;
+    // Outer particles detach first, inner core erodes later
+    const erosionDelay = (1 - Math.min(1, radialNorm)) * 0.95 + rng() * 0.35;
+    const color =
+      kind === 'ember'
+        ? goldenEmbers[Math.floor(rng() * goldenEmbers.length)] ?? '#FDE68A'
+        : params.palette[Math.floor(rng() * params.palette.length)] ?? '#FFFFFF';
 
     out.push({
       x,
@@ -366,11 +344,14 @@ export function spawnStoneDustParticles(params: {
       alpha: 1,
       lifeSec: 0,
       maxLifeSec,
-      color: params.palette[colorIdx] ?? '#FFE6F0',
+      color,
       phase: rng() * Math.PI * 2,
-      curlFreq: 2.5 + rng() * 4.0,
-      curlAmp: 12 + rng() * 24,
-      delaySec,
+      curlFreq: 1.8 + rng() * 3.2,
+      curlAmp: 16 + rng() * 28,
+      delaySec: erosionDelay,
+      kind,
+      rotation: rng() * Math.PI * 2,
+      rotSpeed: (rng() - 0.5) * 6.5,
     });
   }
 
@@ -378,8 +359,8 @@ export function spawnStoneDustParticles(params: {
 }
 
 /**
- * Advances all active dust particles by `dtSec` and prunes faded particles (`alpha <= 0`).
- * Returns the remaining active particle list (empty when canvas loop should stop).
+ * Advances all active dust particles by `dtSec` along curl-noise / sine-wave ribbons
+ * and prunes faded particles (`alpha <= 0`).
  */
 export function stepDustParticles(particles: DustParticle[], dtSec: number): DustParticle[] {
   const next: DustParticle[] = [];
@@ -397,17 +378,25 @@ export function stepDustParticles(particles: DustParticle[], dtSec: number): Dus
     }
 
     const u = p.lifeSec / p.maxLifeSec;
-    const windCurlX = Math.sin(p.lifeSec * p.curlFreq + p.phase) * p.curlAmp;
-    const windCurlY = Math.cos(p.lifeSec * (p.curlFreq * 0.8) + p.phase) * (p.curlAmp * 0.35);
+    const windCurlX =
+      Math.sin(p.lifeSec * p.curlFreq + p.phase) * p.curlAmp +
+      Math.cos(p.lifeSec * p.curlFreq * 0.55 + p.phase * 1.4) * (p.curlAmp * 0.45);
+    const windCurlY =
+      Math.cos(p.lifeSec * (p.curlFreq * 0.78) + p.phase) * (p.curlAmp * 0.42);
 
     p.x += (p.vx + windCurlX) * dtSec;
     p.y += (p.vy + windCurlY) * dtSec;
-    // Gentle upward acceleration as ash turns weightless
-    p.vy -= 18 * dtSec;
-    p.vx += 14 * dtSec;
 
-    p.alpha = Math.max(0, Math.pow(1 - u, 1.35));
-    p.size = Math.max(0.25, p.initialSize * (1 - u * 0.72));
+    // Weightless diagonal upward-right drift
+    p.vy -= 14 * dtSec;
+    p.vx += 10 * dtSec;
+
+    if (typeof p.rotation === 'number' && typeof p.rotSpeed === 'number') {
+      p.rotation += p.rotSpeed * dtSec;
+    }
+
+    p.alpha = Math.max(0, Math.pow(1 - u, 1.3));
+    p.size = Math.max(0.3, p.initialSize * (1 - u * 0.68));
 
     if (p.alpha > 0.01) {
       next.push(p);
@@ -416,31 +405,65 @@ export function stepDustParticles(particles: DustParticle[], dtSec: number): Dus
   return next;
 }
 
+export function buildHardcodedFlipkartClaimRecord(
+  stoneId: InfinityStoneId = 'reality',
+  claimedAtMs: number = Date.now(),
+): VaultClaimRecord {
+  const stone = getStoneById(stoneId);
+  return {
+    claimed: true,
+    code: FLIPKART_GIFT_CARD_CODE_RAW,
+    pin: FLIPKART_GIFT_CARD_PIN,
+    stoneId: stone.id,
+    stoneName: stone.name,
+    claimedOn: CLAIMED_DATE_LABEL,
+    claimedAtMs,
+  };
+}
+
 export function readVaultClaim(storage?: StorageLike | null): VaultClaimRecord | null {
   const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
   if (!store) return null;
   try {
-    const raw = store.getItem(VAULT_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<VaultClaimRecord>;
-    if (
-      parsed &&
-      parsed.claimed === true &&
-      typeof parsed.code === 'string' &&
-      parsed.code.length >= 12 &&
-      typeof parsed.stoneName === 'string'
-    ) {
-      const validStoneId = INFINITY_STONES.some((s) => s.id === parsed.stoneId)
-        ? (parsed.stoneId as InfinityStoneId)
-        : (INFINITY_STONES.find((s) => s.name === parsed.stoneName)?.id ?? 'reality');
-      return {
-        claimed: true,
-        code: parsed.code,
-        stoneName: parsed.stoneName,
-        stoneId: validStoneId,
-        claimedOn: typeof parsed.claimedOn === 'string' && parsed.claimedOn ? parsed.claimedOn : CLAIMED_DATE_LABEL,
-      };
+    const rawV2 = store.getItem(VAULT_STORAGE_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2) as Partial<VaultClaimRecord>;
+      if (parsed && parsed.claimed === true) {
+        const validStoneId = INFINITY_STONES.some((s) => s.id === parsed.stoneId)
+          ? (parsed.stoneId as InfinityStoneId)
+          : 'reality';
+        return {
+          claimed: true,
+          code: FLIPKART_GIFT_CARD_CODE_RAW,
+          pin: FLIPKART_GIFT_CARD_PIN,
+          stoneId: validStoneId,
+          stoneName: getStoneById(validStoneId).name,
+          claimedOn:
+            typeof parsed.claimedOn === 'string' && parsed.claimedOn
+              ? parsed.claimedOn
+              : CLAIMED_DATE_LABEL,
+          claimedAtMs:
+            typeof parsed.claimedAtMs === 'number' && Number.isFinite(parsed.claimedAtMs)
+              ? parsed.claimedAtMs
+              : Date.now(),
+        };
+      }
     }
+
+    // Seamless one-way upgrade if a legacy v1 claim existed
+    const rawLegacy = store.getItem(LEGACY_VAULT_STORAGE_KEY);
+    if (rawLegacy) {
+      const parsedLegacy = JSON.parse(rawLegacy) as Partial<VaultClaimRecord>;
+      if (parsedLegacy && parsedLegacy.claimed === true) {
+        const validStoneId = INFINITY_STONES.some((s) => s.id === parsedLegacy.stoneId)
+          ? (parsedLegacy.stoneId as InfinityStoneId)
+          : 'reality';
+        const upgraded = buildHardcodedFlipkartClaimRecord(validStoneId, Date.now());
+        store.setItem(VAULT_STORAGE_KEY, JSON.stringify(upgraded));
+        return upgraded;
+      }
+    }
+
     return null;
   } catch {
     return null;
@@ -451,7 +474,13 @@ export function writeVaultClaim(record: VaultClaimRecord, storage?: StorageLike 
   const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
   if (!store) return;
   try {
-    store.setItem(VAULT_STORAGE_KEY, JSON.stringify(record));
+    const normalized: VaultClaimRecord = {
+      ...record,
+      claimed: true,
+      code: FLIPKART_GIFT_CARD_CODE_RAW,
+      pin: FLIPKART_GIFT_CARD_PIN,
+    };
+    store.setItem(VAULT_STORAGE_KEY, JSON.stringify(normalized));
   } catch {
     // Ignore storage quota / private mode restrictions
   }
@@ -462,8 +491,17 @@ export function clearVaultClaim(storage?: StorageLike | null): void {
   if (!store) return;
   try {
     store.removeItem(VAULT_STORAGE_KEY);
+    store.removeItem(LEGACY_VAULT_STORAGE_KEY);
+    store.removeItem('morgan_vault_claim_timer_v1');
   } catch {
     // Ignore storage restrictions
+  }
+  if (!storage && typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new CustomEvent(VAULT_CLAIM_RESET_EVENT));
+    } catch {
+      // Ignore event dispatch issues
+    }
   }
 }
 
@@ -477,10 +515,6 @@ export function isSummaryConsumed(storage?: StorageLike | null): boolean {
   }
 }
 
-/**
- * Atomically marks the one-time footer summary card as consumed on the very first unlock.
- * Returns true ONLY if it was previously unconsumed (first time), false otherwise.
- */
 export function consumeOneTimeSummary(storage?: StorageLike | null): boolean {
   const store = storage ?? (typeof window !== 'undefined' ? window.localStorage : null);
   if (!store) return true;

@@ -4,6 +4,7 @@ import {
   buildAdminSnapshotExport,
   buildRecentActivityPulse,
   buildTapliSetSteps,
+  classifyVisitArchiveStatus,
   computeHerMilestones,
   computeHerTapliBreakdown,
   countWords,
@@ -12,7 +13,7 @@ import {
   isHerRedmiPad2Pro,
   parseScreenDimensions,
 } from './adminHelpers';
-import type { SiteVisitRecord, VisitEventRecord } from './analyticsCore';
+import { LAUNCH_ARCHIVE_CUTOFF_MS, type SiteVisitRecord, type VisitEventRecord } from './analyticsCore';
 import type { DeveloperReviewDashboardRecord } from './developerReviewCore';
 import type { SealedTimeCapsuleRecord } from './timeCapsuleCore';
 import type { VoiceNoteMetaRecord } from './voiceNoteService';
@@ -436,5 +437,54 @@ describe('utility helpers', () => {
     });
     assert.equal((snap.summary as { herTabletVisits: number }).herTabletVisits, 1);
     assert.equal((snap.summary as { globalTaplis: number }).globalTaplis, 88);
+  });
+});
+
+describe('classifyVisitArchiveStatus hard delete protection', () => {
+  it('permanently archives and blocks deletion for Her Tablet visits even on preview URLs', () => {
+    const herVisit = makeVisit({
+      deviceName: 'Xiaomi 2509BRP2DI',
+      deviceType: 'Tablet',
+      entryUrl: 'https://baunianamika.vercel.app/',
+      openedAtMs: LAUNCH_ARCHIVE_CUTOFF_MS - 10_000,
+    });
+    const status = classifyVisitArchiveStatus(herVisit);
+    assert.equal(status.isHerTablet, true);
+    assert.equal(status.permanentArchive, true);
+    assert.equal(status.canDeleteAsTestData, false);
+  });
+
+  it('permanently archives real non-preview visits on/after 2026-12-02 23:50 IST', () => {
+    const launchVisit = makeVisit({
+      deviceName: 'iPhone',
+      entryUrl: 'https://baunianamika.vercel.app/',
+      openedAtMs: LAUNCH_ARCHIVE_CUTOFF_MS + 60_000,
+    });
+    const status = classifyVisitArchiveStatus(launchVisit);
+    assert.equal(status.isHerTablet, false);
+    assert.equal(status.permanentArchive, true);
+    assert.equal(status.canDeleteAsTestData, false);
+  });
+
+  it('allows Clear Test Data ONLY for explicitly flagged preview/admin test sessions', () => {
+    const padSim = makeVisit({
+      deviceName: 'Pixel 8',
+      entryUrl: '/?pad_sim=1',
+      openedAtMs: LAUNCH_ARCHIVE_CUTOFF_MS + 60_000,
+    });
+    const padStatus = classifyVisitArchiveStatus(padSim);
+    assert.equal(padStatus.isPreviewTest, true);
+    assert.equal(padStatus.permanentArchive, false);
+    assert.equal(padStatus.canDeleteAsTestData, true);
+
+    const adminTest = makeVisit({
+      deviceName: 'Windows PC',
+      entryUrl: '/?insights=9876',
+      openedAtMs: LAUNCH_ARCHIVE_CUTOFF_MS + 60_000,
+    });
+    const adminStatus = classifyVisitArchiveStatus(adminTest);
+    assert.equal(adminStatus.isAdminVisit, true);
+    assert.equal(adminStatus.permanentArchive, false);
+    assert.equal(adminStatus.canDeleteAsTestData, true);
   });
 });

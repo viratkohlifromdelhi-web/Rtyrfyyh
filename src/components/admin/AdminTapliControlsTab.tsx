@@ -2,14 +2,12 @@ import { useRef, useState } from 'react';
 import {
   Clapperboard,
   Flame,
-  Hourglass,
   Play,
   Radio,
   RefreshCw,
   RotateCcw,
   Snowflake,
   Trophy,
-  Unlock,
   X,
   Zap,
 } from 'lucide-react';
@@ -26,17 +24,6 @@ import {
   formatCompactIST,
   type HerTapliBreakdown,
 } from '../../utils/adminHelpers';
-import {
-  VAULT_CLAIM_DURATION_MS,
-  parseCustomTimerDurationMs,
-} from '../../utils/vaultClaimTimer';
-
-const VAULT_TIMER_PRESETS = [
-  { id: '1m', label: '+1 min', ms: 60 * 1000 },
-  { id: '1h', label: '1 hr', ms: 60 * 60 * 1000 },
-  { id: '24h', label: '24 hrs', ms: 24 * 60 * 60 * 1000 },
-  { id: '100h', label: '100 hrs', ms: VAULT_CLAIM_DURATION_MS },
-] as const;
 
 interface AdminTapliControlsTabProps {
   globalTaplis: number;
@@ -49,16 +36,6 @@ interface AdminTapliControlsTabProps {
   onRecheckTapli: () => void;
   onSetExactTapli: (targetCount: number) => void;
   onResetTapliToZero: () => void;
-  // Vault 100h Gift Timer Admin Control
-  vaultTimerState: 'ready' | 'counting' | 'unlocked';
-  vaultTimerStatusLabel: string;
-  vaultTimerUnlockISTLabel: string;
-  mutatingVaultTimer: boolean;
-  vaultTimerFeedback: string | null;
-  vaultTimerError: string | null;
-  onResetVaultTimer: () => void;
-  onInstantUnlockVaultTimer: () => void;
-  onSetCustomVaultTimer: (remainingMs: number) => void;
   // Pre Midnight Show Preview Launcher (supports 11:55:42 Phase 0 start at 258s)
   onPreviewMidnightShow?: (startSec: 258 | 240 | 180 | 120 | 30) => void;
   // Remote Modino Live Broadcast props
@@ -90,15 +67,6 @@ export function AdminTapliControlsTab({
   onRecheckTapli,
   onSetExactTapli,
   onResetTapliToZero,
-  vaultTimerState,
-  vaultTimerStatusLabel,
-  vaultTimerUnlockISTLabel,
-  mutatingVaultTimer,
-  vaultTimerFeedback,
-  vaultTimerError,
-  onResetVaultTimer,
-  onInstantUnlockVaultTimer,
-  onSetCustomVaultTimer,
   onPreviewMidnightShow,
   broadcastMessage,
   broadcastMood,
@@ -118,12 +86,7 @@ export function AdminTapliControlsTab({
 }: AdminTapliControlsTabProps) {
   const [exactInput, setExactInput] = useState('');
   const [confirmResetTapli, setConfirmResetTapli] = useState(false);
-  const [customHoursInput, setCustomHoursInput] = useState('1');
-  const [customMinutesInput, setCustomMinutesInput] = useState('0');
   const broadcastTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-
-  const parsedCustomTimerMs = parseCustomTimerDurationMs(customHoursInput, customMinutesInput);
-  const canApplyCustomTimer = !mutatingVaultTimer && parsedCustomTimerMs !== null;
 
   const stage = getTapliStage(globalTaplis);
   const sanitizedPreview = sanitizeLiveBroadcastMessage(broadcastMessage);
@@ -362,7 +325,7 @@ export function AdminTapliControlsTab({
             className="w-full resize-none rounded-xl border border-[#F4B2CE]/18 bg-[#110B14] px-3.5 py-2.5 text-[13px] leading-relaxed text-[#FAF4F7] placeholder:text-[#B9A3B3]/55 focus:border-[#F06A98]/65 focus:outline-none"
           />
           <div className="flex items-center justify-between text-[11px] text-[#B9A3B3]">
-            <span>Auto-wakes Modino even if sleeping or tucked</span>
+            <span>Auto wakes Modino even if sleeping or tucked</span>
             <span
               data-testid="live-broadcast-char-count"
               className={`font-mono tabular-nums ${
@@ -508,165 +471,7 @@ export function AdminTapliControlsTab({
         )}
       </section>
 
-      {/* SECTION 3: Compact Vault 100h Gift Timer Control */}
-      <section
-        data-testid="admin-vault-100h-timer-card"
-        className="space-y-3 rounded-2xl border border-[#C6A3FF]/30 bg-[#1B1220] p-4"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#C6A3FF]/40 bg-[#C6A3FF]/15 text-[#DEC8FF]">
-              <Hourglass className="h-4 w-4" aria-hidden="true" />
-            </div>
-            <div>
-              <h2 className="text-sm font-bold text-[#FAF4F7]">Vault 100h Gift Timer</h2>
-              <p className="text-[11px] text-[#B9A3B3]">
-                Live Firestore <code className="font-mono text-[#DEC8FF]">site_config/vault_claim_timer</code>
-              </p>
-            </div>
-          </div>
-
-          <span
-            data-testid="admin-vault-timer-status-pill"
-            className={`inline-flex items-center rounded-full border px-2.5 py-1 font-mono text-[11px] font-semibold tabular-nums ${
-              vaultTimerState === 'unlocked'
-                ? 'border-[#34D399]/45 bg-[#34D399]/15 text-[#34D399]'
-                : vaultTimerState === 'counting'
-                  ? 'border-[#F3C969]/45 bg-[#F3C969]/15 text-[#F3C969]'
-                  : 'border-white/14 bg-white/[0.05] text-[#B9A3B3]'
-            }`}
-          >
-            {vaultTimerStatusLabel}
-          </span>
-        </div>
-
-        {vaultTimerUnlockISTLabel && vaultTimerState !== 'ready' && (
-          <p className="rounded-xl border border-white/[0.07] bg-[#110B14]/75 px-3 py-2 text-[11.5px] text-[#DFCEDB]">
-            {vaultTimerUnlockISTLabel}
-          </p>
-        )}
-
-        {/* Custom Timer Adjustment + 1-Tap Quick Presets */}
-        <div
-          data-testid="admin-vault-custom-timer-box"
-          className="space-y-2.5 rounded-xl border border-white/[0.08] bg-[#110B14]/75 p-3"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-1.5">
-            <span className="text-[11px] font-semibold text-[#DEC8FF]">
-              Custom Remaining Time (0 to 100 hrs)
-            </span>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {VAULT_TIMER_PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  data-testid={`admin-vault-preset-${preset.id}`}
-                  disabled={mutatingVaultTimer}
-                  onClick={() => onSetCustomVaultTimer(preset.ms)}
-                  className="cursor-pointer rounded-full border border-[#C6A3FF]/30 bg-[#C6A3FF]/10 px-2.5 py-1 text-[10.5px] font-semibold text-[#E8DBFF] transition-colors hover:border-[#F3C969]/55 hover:bg-[#F3C969]/18 hover:text-[#FDE68A] disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {preset.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-end gap-2">
-            <label className="flex min-w-[82px] flex-1 flex-col gap-1 sm:max-w-[110px]">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#B9A3B3]">
-                Hours
-              </span>
-              <input
-                type="number"
-                inputMode="decimal"
-                min={0}
-                max={100}
-                step="any"
-                data-testid="admin-vault-custom-hours-input"
-                value={customHoursInput}
-                onChange={(e) => setCustomHoursInput(e.target.value)}
-                placeholder="0 to 100"
-                className="min-h-[36px] w-full rounded-xl border border-white/12 bg-[#1B1220] px-2.5 py-1.5 font-mono text-xs text-[#FAF4F7] outline-none transition-colors focus:border-[#C6A3FF]/65"
-              />
-            </label>
-
-            <label className="flex min-w-[82px] flex-1 flex-col gap-1 sm:max-w-[110px]">
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#B9A3B3]">
-                Minutes
-              </span>
-              <input
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={59}
-                step="1"
-                data-testid="admin-vault-custom-minutes-input"
-                value={customMinutesInput}
-                onChange={(e) => setCustomMinutesInput(e.target.value)}
-                placeholder="0 to 59"
-                className="min-h-[36px] w-full rounded-xl border border-white/12 bg-[#1B1220] px-2.5 py-1.5 font-mono text-xs text-[#FAF4F7] outline-none transition-colors focus:border-[#C6A3FF]/65"
-              />
-            </label>
-
-            <button
-              type="button"
-              data-testid="admin-vault-apply-custom-btn"
-              disabled={!canApplyCustomTimer}
-              onClick={() => {
-                if (parsedCustomTimerMs !== null) {
-                  onSetCustomVaultTimer(parsedCustomTimerMs);
-                }
-              }}
-              className="inline-flex min-h-[36px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#C6A3FF]/45 bg-[#C6A3FF]/18 px-3.5 py-1.5 text-xs font-bold text-[#F4ECFF] transition-colors hover:bg-[#C6A3FF]/28 disabled:cursor-not-allowed disabled:opacity-40 sm:flex-none"
-            >
-              <span>{mutatingVaultTimer ? 'Syncing...' : 'Apply Custom Time ⏱️'}</span>
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            data-testid="admin-vault-timer-unlock-btn"
-            disabled={mutatingVaultTimer || vaultTimerState === 'unlocked'}
-            onClick={onInstantUnlockVaultTimer}
-            className="inline-flex min-h-[38px] flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#E6B85C] to-[#D49435] px-4 py-2 text-xs font-bold text-[#1A0D18] transition-all hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45 sm:flex-none"
-          >
-            <Unlock className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{mutatingVaultTimer ? 'Updating...' : 'Instant Unlock Now'}</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="admin-vault-timer-reset-btn"
-            disabled={mutatingVaultTimer || vaultTimerState === 'ready'}
-            onClick={onResetVaultTimer}
-            className="inline-flex min-h-[38px] cursor-pointer items-center justify-center gap-1.5 rounded-full border border-white/14 bg-white/[0.05] px-4 py-2 text-xs font-semibold text-[#FAF4F7] transition-colors hover:border-rose-400/45 hover:bg-rose-500/15 hover:text-rose-200 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Reset Timer</span>
-          </button>
-        </div>
-
-        {vaultTimerFeedback && (
-          <p
-            role="status"
-            className="rounded-xl border border-[#34D399]/35 bg-[#34D399]/12 px-3 py-2 text-[11.5px] font-semibold text-[#34D399]"
-          >
-            {vaultTimerFeedback}
-          </p>
-        )}
-        {vaultTimerError && (
-          <p
-            role="alert"
-            className="rounded-xl border border-rose-400/40 bg-rose-500/12 px-3 py-2 text-[11.5px] text-rose-200"
-          >
-            {vaultTimerError}
-          </p>
-        )}
-      </section>
-
-      {/* SECTION 4: 4-Minute Pre-Midnight Theatrical Show Preview Launcher */}
+      {/* SECTION 3: 4 Minute Pre Midnight Theatrical Show Preview Launcher */}
       {onPreviewMidnightShow && (
         <section
           data-testid="admin-premidnight-preview-card"

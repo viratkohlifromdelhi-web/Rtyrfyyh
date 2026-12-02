@@ -9,11 +9,16 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  LAUNCH_ARCHIVE_CUTOFF_MS,
+  PENDING_EVENTS_STORAGE_KEY,
   computeScrollPercent,
   formatISTDateTime,
   formatISTTime,
+  generateAppendOnlyVisitId,
   IGNORE_OWNER_STORAGE_KEY,
+  isAdminVisitUrl,
   isInsightsQuery,
+  isPreviewTestUrl,
   parseUserAgentSpecs,
   sanitizeEventDetails,
   sanitizeEventType,
@@ -27,6 +32,7 @@ import {
   type HighEntropyUAValues,
   type OrientationKind,
 } from './analyticsCore';
+import { isHerRedmiPad2Pro } from './adminHelpers';
 
 export interface DeferredEventInput {
   eventType: string;
@@ -36,11 +42,20 @@ export interface DeferredEventInput {
 }
 
 interface QueuedEvent {
+  id: string;
   eventType: string;
   elementName: string;
   details: Record<string, unknown>;
   eventTimeMs: number;
   elapsedSeconds: number;
+  retries?: number;
+}
+
+interface SessionArchiveTags {
+  permanentArchive: boolean;
+  isHerTablet: boolean;
+  isAdminVisit: boolean;
+  isPreviewTest: boolean;
 }
 
 interface BatteryLike {
@@ -69,6 +84,9 @@ interface NavigatorExtended extends Navigator {
   webkitConnection?: NetworkConnectionLike;
 }
 
+const MAX_BUFFERED_EVENTS = 250;
+const MAX_EVENT_RETRIES = 3;
+
 let initialized = false;
 let sessionId: string | null = null;
 let sessionStartMs = 0;
@@ -81,6 +99,15 @@ const pendingEvents: QueuedEvent[] = [];
 let heartbeatIntervalId: number | null = null;
 let scrollThrottleTimerId: number | null = null;
 let interactionFlushTimerId: number | null = null;
+let retryFlushTimerId: number | null = null;
+let flushingEvents = false;
+
+let sessionArchiveTags: SessionArchiveTags = {
+  permanentArchive: false,
+  isHerTablet: false,
+  isAdminVisit: false,
+  isPreviewTest: false,
+};
 
 function generateSafeId(prefix: string): string {
   try {
@@ -110,6 +137,60 @@ function isOwnerAnalyticsIgnored(): boolean {
     return isOwnerDeviceIgnoredFlag();
   } catch {
     return false;
+  }
+}
+
+function persistPendingQueueToStorage(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    if (pendingEvents.length === 0) {
+      window.localStorage.removeItem(PENDING_EVENTS_STORAGE_KEY);
+      return;
+    }
+    const trimmed = pendingEvents.slice(-MAX_BUFFERED_EVENTS);
+    window.localStorage.setItem(PENDING_EVENTS_STORAGE_KEY, JSON.stringify(trimmed));
+  } catch {
+    // Ignore storage quota / private mode restrictions
+  }
+}
+
+function loadRecoveredEventsFromStorage(): QueuedEvent[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(PENDING_EVENTS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const recovered: QueuedEvent[] = [];
+    for (const item of parsed.slice(0, MAX_BUFFERED_EVENTS)) {
+      if (
+        item &&
+        typeof item === 'object' &&
+        typeof item.eventType === 'string' &&
+        typeof item.elementName === 'string'
+      ) {
+        const ts =
+          typeof item.eventTimeMs === 'number' && Number.isFinite(item.eventTimeMs)
+            ? Math.max(0, Math.floor(item.eventTimeMs))
+            : Date.now();
+        recovered.push({
+          id: typeof item.id === 'string' ? item.id : generateSafeId('ev'),
+          eventType: sanitizeEventType(item.eventType),
+          elementName: sanitizeString(item.elementName, 160, 'Interaction'),
+          details: sanitizeEventDetails({
+            ...(item.details && typeof item.details === 'object' ? item.details : {}),
+            recoveredFromQueue: true,
+          }),
+          eventTimeMs: ts,
+          elapsedSeconds: sanitizeInt(item.elapsedSeconds ?? 0, 0, 604800, 0),
+          retries: 0,
+        });
+      }
+    }
+    window.localStorage.removeItem(PENDING_EVENTS_STORAGE_KEY);
+    return recovered;
+  } catch {
+    return [];
   }
 }
 
@@ -401,6 +482,7 @@ async function flushHeartbeat(): Promise<void> {
   try {
     const nowMs = Math.max(Date.now(), sessionStartMs);
     const durationSeconds = sanitizeInt((nowMs - sessionStartMs) / 1000, 0, 604800, 0);
+    // Strictly matches firestore.rules isValidSiteVisitHeartbeatUpdate() affectedKeys whitelist
     const payload: Record<string, unknown> = {
       lastActiveAtMs: nowMs,
       durationSeconds,
@@ -426,11 +508,33 @@ function scheduleBatchedInteractionFlush(): void {
     if (pendingInteractionDelta > 0) {
       void flushHeartbeat();
     }
+  }, 3000);
+}
+
+function enrichEventDetailsWithArchiveTags(
+  rawDetails?: Record<string, unknown>,
+): Record<string, unknown> {
+  // Embeds permanentArchive / isHerTablet / isAdminVisit / isPreviewTest strictly inside
+  // the Firestore-allowed `details` map (<= 20 keys) so ZERO PERMISSION_DENIED ever occurs.
+  return sanitizeEventDetails({
+    ...(rawDetails ?? {}),
+    permanentArchive: sessionArchiveTags.permanentArchive,
+    isHerTablet: sessionArchiveTags.isHerTablet,
+    isAdminVisit: sessionArchiveTags.isAdminVisit,
+    isPreviewTest: sessionArchiveTags.isPreviewTest,
+  });
+}
+
+function scheduleRetryFlush(): void {
+  if (retryFlushTimerId !== null) return;
+  retryFlushTimerId = window.setTimeout(() => {
+    retryFlushTimerId = null;
+    void flushPendingEvents();
   }, 4000);
 }
 
-async function writeSingleEvent(ev: QueuedEvent): Promise<void> {
-  if (!db || !sessionId || !sessionDocCreated || isOwnerAnalyticsIgnored()) return;
+async function writeSingleEvent(ev: QueuedEvent): Promise<boolean> {
+  if (!db || !sessionId || !sessionDocCreated || isOwnerAnalyticsIgnored()) return false;
   const eventsPath = `site_visits/${sessionId}/events`;
   try {
     await addDoc(collection(db, 'site_visits', sessionId, 'events'), {
@@ -440,24 +544,43 @@ async function writeSingleEvent(ev: QueuedEvent): Promise<void> {
       elapsedSeconds: sanitizeInt(ev.elapsedSeconds, 0, 604800, 0),
       eventType: ev.eventType,
       elementName: ev.elementName,
-      details: ev.details,
+      details: enrichEventDetailsWithArchiveTags(ev.details),
     });
     localInteractionCount += 1;
     pendingInteractionDelta += 1;
     scheduleBatchedInteractionFlush();
+    return true;
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, eventsPath, { silent: true });
+    return false;
   }
 }
 
 async function flushPendingEvents(): Promise<void> {
-  if (!sessionDocCreated || pendingEvents.length === 0) return;
-  const batch = pendingEvents.splice(0, pendingEvents.length);
-  for (const ev of batch) {
-    await writeSingleEvent(ev);
-  }
-  if (pendingInteractionDelta > 0) {
-    await flushHeartbeat();
+  if (!sessionDocCreated || flushingEvents || pendingEvents.length === 0) return;
+  flushingEvents = true;
+  const failedForRetry: QueuedEvent[] = [];
+  try {
+    const batch = pendingEvents.splice(0, pendingEvents.length);
+    for (const ev of batch) {
+      const ok = await writeSingleEvent(ev);
+      if (!ok) {
+        const nextRetries = (ev.retries ?? 0) + 1;
+        if (nextRetries <= MAX_EVENT_RETRIES) {
+          failedForRetry.push({ ...ev, retries: nextRetries });
+        }
+      }
+    }
+    if (failedForRetry.length > 0) {
+      pendingEvents.unshift(...failedForRetry);
+      scheduleRetryFlush();
+    }
+    persistPendingQueueToStorage();
+    if (pendingInteractionDelta > 0) {
+      await flushHeartbeat();
+    }
+  } finally {
+    flushingEvents = false;
   }
 }
 
@@ -497,11 +620,14 @@ function attachSessionListeners(): void {
             maxScrollPct,
             totalInteractions: localInteractionCount,
           });
+          persistPendingQueueToStorage();
+          void flushPendingEvents();
           void flushHeartbeat();
         } else if (document.visibilityState === 'visible') {
           trackAnalyticsEvent('tab_returned', 'Returned to Tab', {
             maxScrollPct,
           });
+          void flushPendingEvents();
         }
       } catch {
         // silent
@@ -509,6 +635,13 @@ function attachSessionListeners(): void {
     });
 
     window.addEventListener('pagehide', () => {
+      persistPendingQueueToStorage();
+      void flushPendingEvents();
+      void flushHeartbeat();
+    });
+
+    window.addEventListener('online', () => {
+      void flushPendingEvents();
       void flushHeartbeat();
     });
 
@@ -536,6 +669,7 @@ function attachSessionListeners(): void {
     heartbeatIntervalId = window.setInterval(() => {
       try {
         if (document.visibilityState === 'visible') {
+          void flushPendingEvents();
           void flushHeartbeat();
         }
       } catch {
@@ -557,21 +691,33 @@ export function initAnalyticsClient(
 
   initialized = true;
   sessionStartMs = Date.now();
-  sessionId = generateSafeId('sess');
+  // Strictly unique append-only visit document ID (`visit_${timestamp}_${random6}`) — NEVER reused
+  sessionId = generateAppendOnlyVisitId(sessionStartMs);
   maxScrollPct = 0;
   localInteractionCount = 0;
 
+  // Recover any unsent events buffered in localStorage from a prior sudden tab close
+  const recovered = loadRecoveredEventsFromStorage();
+  for (const ev of recovered) {
+    if (pendingEvents.length < MAX_BUFFERED_EVENTS) {
+      pendingEvents.push(ev);
+    }
+  }
+
   for (const raw of initialQueuedEvents) {
-    if (pendingEvents.length >= 40) break;
+    if (pendingEvents.length >= MAX_BUFFERED_EVENTS) break;
     const elapsedSeconds = Math.max(0, Math.round((raw.eventTimeMs - sessionStartMs) / 1000));
     pendingEvents.push({
+      id: generateSafeId('ev'),
       eventType: sanitizeEventType(raw.eventType),
       elementName: sanitizeString(raw.elementName, 160, 'Interaction'),
       details: sanitizeEventDetails(raw.details),
       eventTimeMs: raw.eventTimeMs,
       elapsedSeconds,
+      retries: 0,
     });
   }
+  persistPendingQueueToStorage();
 
   attachSessionListeners();
 
@@ -636,6 +782,37 @@ export function initAnalyticsClient(
 
       if (!db || !sessionId || isOwnerAnalyticsIgnored()) return;
 
+      // Compute permanent archive classification before creating visit & flushing events
+      const herMatch = isHerRedmiPad2Pro({
+        deviceName: parsed.deviceName,
+        deviceType: parsed.deviceType,
+        osName: parsed.osName,
+        browserName: parsed.browserName,
+        inAppBrowser: parsed.inAppBrowser,
+        screenResolution,
+        viewportSize,
+        pixelRatio,
+        cpuCores,
+        ramGb,
+        gpuRenderer,
+        entryUrl,
+        userAgent: ua,
+      });
+      const fullHrefForCheck = `${window.location.hostname || ''}${entryUrl}`;
+      const isAdminVisit = isAdminVisitUrl(entryUrl);
+      const isPreviewTest = isPreviewTestUrl(fullHrefForCheck);
+      const permanentArchive =
+        herMatch.isHers ||
+        (!isAdminVisit && !isPreviewTest && sessionStartMs >= LAUNCH_ARCHIVE_CUTOFF_MS);
+
+      sessionArchiveTags = {
+        permanentArchive,
+        isHerTablet: herMatch.isHers,
+        isAdminVisit,
+        isPreviewTest,
+      };
+
+      // Strictly conforms to firestore.rules siteVisitAllowedKeys() whitelist (ZERO PERMISSION_DENIED)
       const initialDoc = {
         sessionId,
         visitorId,
@@ -690,18 +867,21 @@ export function initAnalyticsClient(
       await setDoc(doc(db, 'site_visits', sessionId), initialDoc);
       sessionDocCreated = true;
 
-      // Queue page_opened right at the front of the event stream
+      // Queue page_opened right at the front of the append-only event stream with archive tags
       pendingEvents.unshift({
+        id: generateSafeId('ev'),
         eventType: 'page_opened',
         elementName: 'Birthday Website Opened',
-        details: sanitizeEventDetails({
+        details: enrichEventDetailsWithArchiveTags({
           visitNumber,
           isMidnightLocked: Boolean(opts?.isMidnightLocked),
           inAppBrowser: parsed.inAppBrowser,
         }),
         eventTimeMs: sessionStartMs,
         elapsedSeconds: 0,
+        retries: 0,
       });
+      persistPendingQueueToStorage();
 
       void flushPendingEvents();
 
@@ -742,21 +922,26 @@ export function trackAnalyticsEvent(
     const elapsedSeconds =
       sessionStartMs > 0 ? Math.max(0, Math.round((nowMs - sessionStartMs) / 1000)) : 0;
     const ev: QueuedEvent = {
+      id: generateSafeId('ev'),
       eventType: sanitizeEventType(eventType),
       elementName: sanitizeString(elementName, 160, 'Interaction'),
-      details: sanitizeEventDetails(details),
+      details: enrichEventDetailsWithArchiveTags(details),
       eventTimeMs: nowMs,
       elapsedSeconds,
+      retries: 0,
     };
 
     if (!sessionDocCreated) {
-      if (pendingEvents.length < 40) {
+      if (pendingEvents.length < MAX_BUFFERED_EVENTS) {
         pendingEvents.push(ev);
+        persistPendingQueueToStorage();
       }
       return;
     }
 
-    void writeSingleEvent(ev);
+    pendingEvents.push(ev);
+    persistPendingQueueToStorage();
+    void flushPendingEvents();
   } catch {
     // Strictly non-blocking — never throw
   }
@@ -774,5 +959,9 @@ export function stopAnalyticsClientHeartbeatForTesting(): void {
   if (interactionFlushTimerId !== null) {
     window.clearTimeout(interactionFlushTimerId);
     interactionFlushTimerId = null;
+  }
+  if (retryFlushTimerId !== null) {
+    window.clearTimeout(retryFlushTimerId);
+    retryFlushTimerId = null;
   }
 }

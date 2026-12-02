@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  LAUNCH_ARCHIVE_CUTOFF_MS,
   computeDashboardSummary,
   computeScrollPercent,
   detectInAppBrowser,
@@ -9,14 +10,32 @@ import {
   formatElapsedOffset,
   formatISTDateTime,
   formatISTTime,
+  generateAppendOnlyVisitId,
+  isAdminVisitUrl,
   isAuthorizedOwnerEmail,
   isInsightsQuery,
+  isPreviewTestUrl,
   parseUserAgentSpecs,
   sanitizeEventDetails,
   sanitizeEventType,
   sanitizeFiniteNumber,
   type SiteVisitRecord,
 } from './analyticsCore';
+
+test('generateAppendOnlyVisitId creates unique Firestore-rule-compliant visit IDs', () => {
+  const id1 = generateAppendOnlyVisitId(1796236200000);
+  const id2 = generateAppendOnlyVisitId(1796236200000);
+  assert.match(id1, /^visit_1796236200000_[a-z0-9]{6}$/);
+  assert.match(id2, /^visit_1796236200000_[a-z0-9]{6}$/);
+  assert.equal(/^[a-zA-Z0-9_-]{4,128}$/.test(id1), true);
+  assert.notEqual(id1, id2);
+  assert.equal(LAUNCH_ARCHIVE_CUTOFF_MS, Date.parse('2026-12-02T23:50:00+05:30'));
+  assert.equal(isAdminVisitUrl('/?insights=9876'), true);
+  assert.equal(isAdminVisitUrl('/'), false);
+  assert.equal(isPreviewTestUrl('/?pad_sim=1'), true);
+  assert.equal(isPreviewTestUrl('/?preview_scrapbook=1'), true);
+  assert.equal(isPreviewTestUrl('https://baunianamika.vercel.app/'), false);
+});
 
 test('isInsightsQuery and evaluateOwnerPin gate dashboard strictly to ?insights=9876 and PIN 9876', () => {
   assert.equal(isInsightsQuery('?insights=9876'), true);

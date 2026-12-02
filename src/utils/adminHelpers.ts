@@ -3,7 +3,13 @@
  * Strictly isolated from the main birthday website.
  */
 
-import type { SiteVisitRecord, VisitEventRecord } from './analyticsCore';
+import {
+  LAUNCH_ARCHIVE_CUTOFF_MS,
+  isAdminVisitUrl,
+  isPreviewTestUrl,
+  type SiteVisitRecord,
+  type VisitEventRecord,
+} from './analyticsCore';
 import type { DeveloperReviewDashboardRecord } from './developerReviewCore';
 import type { SealedTimeCapsuleRecord } from './timeCapsuleCore';
 import type { VoiceNoteMetaRecord } from './voiceNoteService';
@@ -36,6 +42,15 @@ export interface HerDeviceMatchResult {
   browserMode: HerBrowserMode;
   deviceLabel: string;
   deviceTag: string;
+}
+
+export interface VisitArchiveClassification {
+  isHerTablet: boolean;
+  isAdminVisit: boolean;
+  isPreviewTest: boolean;
+  permanentArchive: boolean;
+  /** True ONLY when explicitly flagged as preview/admin test data and NEVER her tablet or permanent launch archive */
+  canDeleteAsTestData: boolean;
 }
 
 export interface ParsedDimensions {
@@ -299,6 +314,50 @@ export function isHerRedmiPad2Pro(visit: Partial<SiteVisitRecord> | null | undef
 }
 
 /**
+ * Classifies whether a visit record belongs to the Permanent Archive (her Redmi Pad 2 Pro
+ * OR any real non-admin, non-preview visit on/after 2026-12-02 23:50:00 IST) versus
+ * safely clearable preview/admin test data.
+ *
+ * Hard Delete Protection invariant:
+ * - `canDeleteAsTestData` is ALWAYS `false` if `isHerTablet === true` OR `permanentArchive === true`.
+ */
+export function classifyVisitArchiveStatus(
+  visit: Partial<SiteVisitRecord> | null | undefined,
+): VisitArchiveClassification {
+  if (!visit) {
+    return {
+      isHerTablet: false,
+      isAdminVisit: false,
+      isPreviewTest: false,
+      permanentArchive: false,
+      canDeleteAsTestData: false,
+    };
+  }
+
+  const herMatch = isHerRedmiPad2Pro(visit);
+  const isHerTablet = herMatch.isHers;
+  const isAdminVisit = isAdminVisitUrl(visit.entryUrl);
+  const isPreviewTest = isPreviewTestUrl(visit.entryUrl);
+  const openedAtMs =
+    typeof visit.openedAtMs === 'number' && Number.isFinite(visit.openedAtMs)
+      ? visit.openedAtMs
+      : 0;
+
+  const permanentArchive =
+    isHerTablet || (!isAdminVisit && !isPreviewTest && openedAtMs >= LAUNCH_ARCHIVE_CUTOFF_MS);
+
+  const canDeleteAsTestData = !isHerTablet && !permanentArchive && (isPreviewTest || isAdminVisit);
+
+  return {
+    isHerTablet,
+    isAdminVisit,
+    isPreviewTest,
+    permanentArchive,
+    canDeleteAsTestData,
+  };
+}
+
+/**
  * Compact relative time string such as "Just now", "4m ago", "2h ago", "3d ago".
  */
 export function formatRelativeTimeShort(timestampMs: number, nowMs: number = Date.now()): string {
@@ -445,10 +504,11 @@ export function computeHerMilestones(params: {
     hasStage4Scroll;
 
   const openedVault =
+    eventTypes.has('vault_flipkart_claimed') ||
     eventTypes.has('vault_stone_picked') ||
     eventTypes.has('vault_ring_stopped') ||
     eventTypes.has('vault_code_copied') ||
-    eventTypes.has('vault_passcode_attempt');
+    eventTypes.has('vault_pin_copied');
 
   const playedTapli =
     eventTypes.has('tapli_milestone') ||
@@ -622,8 +682,10 @@ export function buildRecentActivityPulse(params: {
     'midnight_auto_unlocked',
     'intro_completed',
     'origin_story_completed',
+    'vault_flipkart_claimed',
     'vault_stone_picked',
     'vault_code_copied',
+    'vault_pin_copied',
     'tapli_milestone',
     'cake_candles_blown',
     'yes_button_clicked',

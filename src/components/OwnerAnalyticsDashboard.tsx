@@ -11,7 +11,6 @@ import {
   doc,
   getDoc,
   getDocs,
-  limit,
   onSnapshot,
   orderBy,
   query,
@@ -102,21 +101,14 @@ import {
 import {
   buildAdminSnapshotExport,
   buildTapliSetSteps,
+  classifyVisitArchiveStatus,
   computeHerTapliBreakdown,
   isHerRedmiPad2Pro,
   type AdminOfflinePackStatus,
   type AdminTabId,
   type CleanSlateSelection,
 } from '../utils/adminHelpers';
-import {
-  evaluateVaultTimerState,
-  formatCustomTimerDurationLabel,
-  ownerInstantUnlockVaultClaimTimer,
-  ownerResetVaultClaimTimer,
-  ownerSetCustomVaultClaimTimer,
-  subscribeToVaultClaimTimer,
-  type VaultClaimTimerRecord,
-} from '../utils/vaultClaimTimer';
+import { clearSummaryConsumed, clearVaultClaim } from '../utils/infinityVault';
 import { AdminOverviewTab } from './admin/AdminOverviewTab';
 import { AdminHerTabletTab } from './admin/AdminHerTabletTab';
 import { AdminRatingsNotesTab } from './admin/AdminRatingsNotesTab';
@@ -266,14 +258,6 @@ export function OwnerAnalyticsDashboard({
   const [tapliError, setTapliError] = useState<string | null>(null);
   const tapliFeedbackTimerRef = useRef<number | null>(null);
 
-  // Vault 100h Gift Timer Admin Control
-  const [vaultTimerRecord, setVaultTimerRecord] = useState<VaultClaimTimerRecord | null>(null);
-  const [vaultTimerNowMs, setVaultTimerNowMs] = useState<number>(() => Date.now());
-  const [mutatingVaultTimer, setMutatingVaultTimer] = useState(false);
-  const [vaultTimerFeedback, setVaultTimerFeedback] = useState<string | null>(null);
-  const [vaultTimerError, setVaultTimerError] = useState<string | null>(null);
-  const vaultTimerToastRef = useRef<number | null>(null);
-
   // Clean Slate
   const [runningCleanSlate, setRunningCleanSlate] = useState(false);
   const [cleanSlateToast, setCleanSlateToast] = useState<string | null>(null);
@@ -379,7 +363,6 @@ export function OwnerAnalyticsDashboard({
       if (cleanToastTimerRef.current !== null) window.clearTimeout(cleanToastTimerRef.current);
       if (broadcastToastTimerRef.current !== null) window.clearTimeout(broadcastToastTimerRef.current);
       if (tapliFeedbackTimerRef.current !== null) window.clearTimeout(tapliFeedbackTimerRef.current);
-      if (vaultTimerToastRef.current !== null) window.clearTimeout(vaultTimerToastRef.current);
       Object.values(loadedVoiceUrlsRef.current).forEach((url) => {
         try {
           URL.revokeObjectURL(url);
@@ -417,17 +400,16 @@ export function OwnerAnalyticsDashboard({
   const herSessionIdsKey = useMemo(
     () =>
       herVisits
-        .slice(0, 5)
         .map((v) => `${v.sessionId}:${v.totalInteractions}`)
         .join('|'),
     [herVisits],
   );
 
-  // Fetch events for her newest 5 sessions so milestones, latest action, and Tapli breakdown stay accurate
+  // Fetch full permanent event history across ALL of her sessions (zero truncation caps)
   useEffect(() => {
     if (!pinUnlocked || !isVerifiedOwner || !db) return;
-    const topHerIds = herVisits.slice(0, 5).map((v) => v.sessionId);
-    if (topHerIds.length === 0) {
+    const allHerIds = herVisits.map((v) => v.sessionId);
+    if (allHerIds.length === 0) {
       setHerEvents([]);
       return;
     }
@@ -436,12 +418,11 @@ export function OwnerAnalyticsDashboard({
     void (async () => {
       try {
         const all: VisitEventRecord[] = [];
-        for (const sid of topHerIds) {
+        for (const sid of allHerIds) {
           const snap = await getDocs(
             query(
               collection(db, 'site_visits', sid, 'events'),
               orderBy('eventTimeMs', 'desc'),
-              limit(40),
             ),
           );
           for (const docSnap of snap.docs) {
@@ -520,29 +501,6 @@ export function OwnerAnalyticsDashboard({
     return () => unsub();
   }, [isVerifiedOwner, pinUnlocked]);
 
-  // Subscribe to /site_config/vault_claim_timer
-  useEffect(() => {
-    if (!pinUnlocked || !isVerifiedOwner || !db) return;
-    const unsub = subscribeToVaultClaimTimer(
-      (rec) => {
-        setVaultTimerRecord(rec);
-        setVaultTimerNowMs(Date.now());
-      },
-      (err) => {
-        const parsed = parseFirestoreErrorSummary(err);
-        setVaultTimerError(parsed.detail || parsed.label);
-      },
-    );
-    return () => unsub();
-  }, [isVerifiedOwner, pinUnlocked]);
-
-  // Keep admin vault timer display ticking every 30s when counting down
-  useEffect(() => {
-    if (!pinUnlocked || !isVerifiedOwner || !vaultTimerRecord) return;
-    const id = window.setInterval(() => setVaultTimerNowMs(Date.now()), 30_000);
-    return () => window.clearInterval(id);
-  }, [isVerifiedOwner, pinUnlocked, vaultTimerRecord]);
-
   // 1s ticker for broadcast TTL countdown
   useEffect(() => {
     if (!pinUnlocked || !isVerifiedOwner) return;
@@ -567,14 +525,14 @@ export function OwnerAnalyticsDashboard({
     return computeLiveBroadcastRemainingSec(target.expiresAtMs, broadcastNowMs);
   }, [activeBroadcast, broadcastNowMs, lastBeamedBroadcast]);
 
-  // Subscribe to site_visits (limit 100)
+  // Subscribe to full permanent site_visits archive (zero hidden query limit caps)
   useEffect(() => {
     if (!pinUnlocked || !isVerifiedOwner || !db) return;
     setLoadingVisits(true);
     setFeedError(null);
     let unsub: Unsubscribe | null = null;
     try {
-      const q = query(collection(db, 'site_visits'), orderBy('openedAtMs', 'desc'), limit(100));
+      const q = query(collection(db, 'site_visits'), orderBy('openedAtMs', 'desc'));
       unsub = onSnapshot(
         q,
         (snapshot) => {
@@ -671,7 +629,6 @@ export function OwnerAnalyticsDashboard({
       const q = query(
         collection(db, DEVELOPER_REVIEW_COLLECTION),
         orderBy('submittedAtMs', 'desc'),
-        limit(50),
       );
       unsub = onSnapshot(
         q,
@@ -743,7 +700,6 @@ export function OwnerAnalyticsDashboard({
       const q = query(
         collection(db, TIME_CAPSULE_COLLECTION),
         orderBy('sealedAtMs', 'desc'),
-        limit(100),
       );
       unsub = onSnapshot(
         q,
@@ -840,74 +796,11 @@ export function OwnerAnalyticsDashboard({
     }, 3600);
   }, []);
 
-  const showVaultTimerToast = useCallback((text: string) => {
-    setVaultTimerFeedback(text);
-    if (vaultTimerToastRef.current !== null) window.clearTimeout(vaultTimerToastRef.current);
-    vaultTimerToastRef.current = window.setTimeout(() => {
-      setVaultTimerFeedback(null);
-      vaultTimerToastRef.current = null;
-    }, 3400);
-  }, []);
-
-  const handleResetVaultClaimTimer = useCallback(async () => {
-    if (mutatingVaultTimer) return;
-    setMutatingVaultTimer(true);
-    setVaultTimerError(null);
-    try {
-      await ownerResetVaultClaimTimer();
-      setVaultTimerRecord(null);
-      setVaultTimerNowMs(Date.now());
-      showVaultTimerToast('Vault 100h timer reset to Not Claimed');
-    } catch (err) {
-      const parsed = parseFirestoreErrorSummary(err);
-      setVaultTimerError(parsed.detail || parsed.label || 'Could not reset vault timer.');
-    } finally {
-      setMutatingVaultTimer(false);
-    }
-  }, [mutatingVaultTimer, showVaultTimerToast]);
-
-  const handleInstantUnlockVaultClaimTimer = useCallback(async () => {
-    if (mutatingVaultTimer) return;
-    setMutatingVaultTimer(true);
-    setVaultTimerError(null);
-    try {
-      const updated = await ownerInstantUnlockVaultClaimTimer(vaultTimerRecord);
-      setVaultTimerRecord(updated);
-      setVaultTimerNowMs(Date.now());
-      showVaultTimerToast('Gift card code unlocked immediately ✨');
-    } catch (err) {
-      const parsed = parseFirestoreErrorSummary(err);
-      setVaultTimerError(parsed.detail || parsed.label || 'Could not instant unlock vault timer.');
-    } finally {
-      setMutatingVaultTimer(false);
-    }
-  }, [mutatingVaultTimer, showVaultTimerToast, vaultTimerRecord]);
-
-  const handleSetCustomVaultClaimTimer = useCallback(
-    async (remainingMs: number) => {
-      if (mutatingVaultTimer) return;
-      setMutatingVaultTimer(true);
-      setVaultTimerError(null);
-      try {
-        const updated = await ownerSetCustomVaultClaimTimer(remainingMs);
-        setVaultTimerRecord(updated);
-        setVaultTimerNowMs(Date.now());
-        const durationLabel = formatCustomTimerDurationLabel(remainingMs);
-        showVaultTimerToast(`Vault timer updated to ${durationLabel} · live synced ✨`);
-      } catch (err) {
-        const parsed = parseFirestoreErrorSummary(err);
-        setVaultTimerError(parsed.detail || parsed.label || 'Could not update custom vault timer.');
-      } finally {
-        setMutatingVaultTimer(false);
-      }
-    },
-    [mutatingVaultTimer, showVaultTimerToast],
-  );
-
-  const vaultTimerEval = useMemo(
-    () => evaluateVaultTimerState(vaultTimerRecord, vaultTimerNowMs),
-    [vaultTimerNowMs, vaultTimerRecord],
-  );
+  const handleResetVaultClaimLocal = useCallback(() => {
+    clearVaultClaim();
+    clearSummaryConsumed();
+    showCleanToast('Vault claim cleared on this device ✨');
+  }, [showCleanToast]);
 
   // Handlers
   const handleSelectTab = useCallback((tab: AdminTabId) => {
@@ -1101,6 +994,15 @@ export function OwnerAnalyticsDashboard({
   const handleDeleteSession = useCallback(
     async (sessionId: string) => {
       if (!db || deletingSessionId) return;
+      // Hard Delete Protection: strictly refuse deleting Her Tablet or Permanent Archive records
+      const targetVisit = visits.find((v) => v.sessionId === sessionId);
+      if (targetVisit) {
+        const archiveStatus = classifyVisitArchiveStatus(targetVisit);
+        if (archiveStatus.isHerTablet || archiveStatus.permanentArchive) {
+          setFeedError('Protected permanent archive record cannot be deleted.');
+          return;
+        }
+      }
       setDeletingSessionId(sessionId);
       setFeedError(null);
       try {
@@ -1122,7 +1024,7 @@ export function OwnerAnalyticsDashboard({
         setDeletingSessionId(null);
       }
     },
-    [deletingSessionId],
+    [deletingSessionId, visits],
   );
 
   const handleDeleteReview = useCallback(
@@ -1177,7 +1079,37 @@ export function OwnerAnalyticsDashboard({
       try {
         if (selection.visits) {
           const visitsSnap = await getDocs(collection(db, 'site_visits'));
+          let clearedTestCount = 0;
+          let preservedCount = 0;
           for (const visitDoc of visitsSnap.docs) {
+            const d = visitDoc.data();
+            const status = classifyVisitArchiveStatus({
+              sessionId: typeof d.sessionId === 'string' ? d.sessionId : visitDoc.id,
+              openedAtMs: typeof d.openedAtMs === 'number' ? d.openedAtMs : 0,
+              deviceName: typeof d.deviceName === 'string' ? d.deviceName : '',
+              deviceType:
+                d.deviceType === 'Mobile' || d.deviceType === 'Tablet' || d.deviceType === 'Desktop'
+                  ? d.deviceType
+                  : 'Desktop',
+              osName: typeof d.osName === 'string' ? d.osName : '',
+              browserName: typeof d.browserName === 'string' ? d.browserName : '',
+              inAppBrowser: typeof d.inAppBrowser === 'string' ? d.inAppBrowser : '',
+              screenResolution: typeof d.screenResolution === 'string' ? d.screenResolution : '',
+              viewportSize: typeof d.viewportSize === 'string' ? d.viewportSize : '',
+              pixelRatio: typeof d.pixelRatio === 'number' ? d.pixelRatio : 1,
+              cpuCores: typeof d.cpuCores === 'number' ? d.cpuCores : null,
+              ramGb: typeof d.ramGb === 'number' ? d.ramGb : null,
+              gpuRenderer: typeof d.gpuRenderer === 'string' ? d.gpuRenderer : null,
+              entryUrl: typeof d.entryUrl === 'string' ? d.entryUrl : '/',
+              userAgent: typeof d.userAgent === 'string' ? d.userAgent : '',
+            });
+
+            // Hard Delete Protection: strictly skip Her Tablet & Permanent Archive records
+            if (status.isHerTablet || status.permanentArchive || !status.canDeleteAsTestData) {
+              preservedCount += 1;
+              continue;
+            }
+
             const eventsSnap = await getDocs(
               collection(db, 'site_visits', visitDoc.id, 'events'),
             );
@@ -1188,9 +1120,12 @@ export function OwnerAnalyticsDashboard({
               await batch.commit();
             }
             await deleteDoc(visitDoc.ref);
+            clearedTestCount += 1;
           }
           setExpandedSessionId(null);
-          completed.push(`${visitsSnap.docs.length} visits`);
+          completed.push(
+            `${clearedTestCount} test visits (${preservedCount} preserved)`,
+          );
         }
 
         if (selection.tapli) {
@@ -1856,15 +1791,6 @@ export function OwnerAnalyticsDashboard({
                 onRecheckTapli={() => void handleRecheckTapli()}
                 onSetExactTapli={(count) => void handleSetExactTapli(count)}
                 onResetTapliToZero={() => void handleResetTapliToZero()}
-                vaultTimerState={vaultTimerEval.state}
-                vaultTimerStatusLabel={vaultTimerEval.compactAdminStatus}
-                vaultTimerUnlockISTLabel={vaultTimerEval.unlockISTLabel}
-                mutatingVaultTimer={mutatingVaultTimer}
-                vaultTimerFeedback={vaultTimerFeedback}
-                vaultTimerError={vaultTimerError}
-                onResetVaultTimer={() => void handleResetVaultClaimTimer()}
-                onInstantUnlockVaultTimer={() => void handleInstantUnlockVaultClaimTimer()}
-                onSetCustomVaultTimer={(remainingMs) => void handleSetCustomVaultClaimTimer(remainingMs)}
                 onPreviewMidnightShow={onPreviewMidnightShow}
                 broadcastMessage={broadcastMessage}
                 broadcastMood={broadcastMood}
@@ -1905,6 +1831,15 @@ export function OwnerAnalyticsDashboard({
               <AdminToolsTab
                 ownerEmail={authUser?.email ?? null}
                 visitsCount={visits.length}
+                protectedVisitsCount={
+                  visits.filter((v) => {
+                    const s = classifyVisitArchiveStatus(v);
+                    return s.isHerTablet || s.permanentArchive;
+                  }).length
+                }
+                testVisitsCount={
+                  visits.filter((v) => classifyVisitArchiveStatus(v).canDeleteAsTestData).length
+                }
                 globalTaplis={globalTaplis}
                 reviewsCount={reviews.length}
                 voiceNotesCount={voiceNotes.length}
@@ -1913,6 +1848,7 @@ export function OwnerAnalyticsDashboard({
                 cleanSlateToast={cleanSlateToast}
                 cleanSlateError={cleanSlateError}
                 onRunSelectiveCleanSlate={(sel) => void handleRunSelectiveCleanSlate(sel)}
+                onResetVaultClaim={handleResetVaultClaimLocal}
                 onDownloadSnapshotJson={handleDownloadSnapshotJson}
                 ignoreMyDevice={ignoreMyDevice}
                 onToggleIgnoreDevice={handleToggleIgnoreDevice}

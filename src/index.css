@@ -5282,6 +5282,17 @@ html.redmi-pad-2-pro [data-testid="baad-me-lightbox"] > div {
   max-height: calc(var(--rp-vh, 100dvh) - 32px) !important;
 }
 
+/* Polaroid Memory Wall: guaranteed immediate visibility & exact single-column tablet alignment */
+html.redmi-pad-2-pro [data-testid="polaroid-wall-section"] {
+  display: block !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  width: var(--rp-col-w) !important;
+  max-width: var(--rp-col-w) !important;
+  margin-inline: auto !important;
+  padding-inline: 0 !important;
+}
+
 /* ============================================================================
    TOPBAR COMPACT CONTROLS (EXACT MATCHED HEIGHTS & FROSTED ROSE BLUSH PILL)
    Exempt from broad 44px touch overrides & rem inflation so Mute circle NEVER

@@ -155,10 +155,10 @@ export function AdminAllVisitsTab({
               <button
                 type="button"
                 data-testid="visits-load-more-btn"
-                onClick={() => setVisibleCount((prev) => prev + 20)}
+                onClick={() => setVisibleCount((prev) => prev + 25)}
                 className="inline-flex cursor-pointer items-center justify-center rounded-full border border-[#F4B2CE]/25 bg-[#1B1220] px-5 py-2 text-xs font-semibold text-[#FAF4F7] transition-colors hover:border-[#F06A98]/50 hover:bg-[#24162B]"
               >
-                Load 20 More ({filteredVisits.length - visibleCount} remaining)
+                Load Older Visits ({filteredVisits.length - visibleCount} more)
               </button>
             </div>
           )}

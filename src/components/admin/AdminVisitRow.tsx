@@ -14,6 +14,7 @@ import {
   Cpu,
   MapPin,
   Monitor,
+  ShieldCheck,
   Sparkles,
   Trash2,
   Wifi,
@@ -27,6 +28,7 @@ import {
   type VisitEventRecord,
 } from '../../utils/analyticsCore';
 import {
+  classifyVisitArchiveStatus,
   formatCompactIST,
   getCompactSourceLabel,
   isHerRedmiPad2Pro,
@@ -180,6 +182,8 @@ export function AdminVisitRow({
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const match = isHerRedmiPad2Pro(visit);
+  const archiveStatus = classifyVisitArchiveStatus(visit);
+  const isProtectedArchive = archiveStatus.isHerTablet || archiveStatus.permanentArchive;
   const sourceLabel = getCompactSourceLabel(visit, match);
   const compactTime = formatCompactIST(visit.openedAtMs);
 
@@ -281,6 +285,20 @@ export function AdminVisitRow({
                   {match.deviceTag}
                 </span>
               )}
+              {isProtectedArchive && (
+                <span
+                  data-testid={`visit-archive-badge-${visit.sessionId}`}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#34D399]/40 bg-[#34D399]/14 px-2 py-0.5 text-[10px] font-semibold text-[#34D399]"
+                >
+                  <ShieldCheck className="h-2.5 w-2.5" aria-hidden="true" />
+                  <span>Permanent Archive</span>
+                </span>
+              )}
+              {archiveStatus.isPreviewTest && !isProtectedArchive && (
+                <span className="rounded-full border border-[#F3C969]/35 bg-[#F3C969]/12 px-2 py-0.5 text-[10px] font-semibold text-[#F3C969]">
+                  Preview Test
+                </span>
+              )}
               <span className="text-[#B9A3B3]">{match.matchReason}</span>
             </div>
             <span className="font-mono text-[10px] text-[#B9A3B3]">
@@ -377,9 +395,17 @@ export function AdminVisitRow({
           {/* Live Subcollection Event Timeline */}
           <CompactSessionTimeline sessionId={visit.sessionId} />
 
-          {/* Safe Inline Delete Row */}
+          {/* Hard Delete Protection Row */}
           <div className="flex items-center justify-end gap-2 pt-0.5">
-            {confirmDelete ? (
+            {isProtectedArchive ? (
+              <span
+                data-testid={`visit-protected-pill-${visit.sessionId}`}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#34D399]/35 bg-[#34D399]/10 px-3 py-1 text-[11px] font-semibold text-[#34D399]"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Protected Archive 🛡️</span>
+              </span>
+            ) : confirmDelete ? (
               <>
                 <button
                   type="button"
@@ -406,7 +432,7 @@ export function AdminVisitRow({
                 className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-white/12 bg-white/[0.04] px-2.5 py-1 text-[11px] font-medium text-[#B9A3B3] transition-colors hover:border-rose-400/40 hover:bg-rose-500/15 hover:text-rose-200"
               >
                 <Trash2 className="h-3 w-3" aria-hidden="true" />
-                <span>Delete Session</span>
+                <span>Delete Test Session</span>
               </button>
             )}
           </div>

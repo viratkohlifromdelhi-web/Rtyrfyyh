@@ -601,7 +601,7 @@ export function PolaroidWallSection({ onAllFlippedConfetti }: PolaroidWallSectio
           <img
             src={memory.src}
             alt={memory.alt}
-            loading="lazy"
+            loading="eager"
             decoding="async"
             referrerPolicy="no-referrer"
             className="h-full w-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.03]"
@@ -883,7 +883,7 @@ export function PolaroidWallSection({ onAllFlippedConfetti }: PolaroidWallSectio
       id="polaroid-wall"
       data-testid="polaroid-wall-section"
       aria-labelledby="polaroid-wall-heading"
-      className="relative z-[2] mx-auto my-8 w-full max-w-[var(--card-max)] px-4 sm:my-10"
+      className="relative z-[2] mx-auto block w-full max-w-[var(--card-max,880px)] px-4 py-8 opacity-100 visible sm:px-6 sm:py-10"
       style={{ touchAction: 'pan-y' }}
     >
       {/* Warm Cream-to-Blush Stationery Card Frame */}
@@ -896,7 +896,8 @@ export function PolaroidWallSection({ onAllFlippedConfetti }: PolaroidWallSectio
         {/* Delicate Stitched Champagne-Gold Inner Border */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-2.5 rounded-[calc(var(--card-radius,28px)-8px)] border border-dashed border-[#DFB985]/70 sm:inset-3.5"
+          className="pointer-events-none absolute inset-2.5 border border-dashed border-[#DFB985]/70 sm:inset-3.5"
+          style={{ borderRadius: 'calc(var(--card-radius, 28px) - 8px)' }}
         />
 
         {/* Subtle Corner Sparkles */}

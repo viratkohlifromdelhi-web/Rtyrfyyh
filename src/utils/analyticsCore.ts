@@ -14,7 +14,11 @@ export function isAuthorizedOwnerEmail(email: string | null | undefined): boolea
 export const VISITOR_ID_STORAGE_KEY = 'morgan_vid_v1';
 export const VISIT_COUNT_STORAGE_KEY = 'morgan_vcount_v1';
 export const IGNORE_OWNER_STORAGE_KEY = 'ignore_owner_analytics';
+export const PENDING_EVENTS_STORAGE_KEY = 'morgan_analytics_pending_events_v2';
 export const SCROLL_MILESTONES = [25, 50, 75, 100] as const;
+
+/** Launch cutoff: 2026-12-02 23:50:00 IST — all non-admin, non-preview visits on/after this are permanently archived */
+export const LAUNCH_ARCHIVE_CUTOFF_MS = Date.parse('2026-12-02T23:50:00+05:30');
 
 export type DeviceCategory = 'Mobile' | 'Tablet' | 'Desktop';
 export type OrientationKind = 'portrait' | 'landscape';
@@ -98,6 +102,24 @@ export interface VisitEventRecord {
   details: Record<string, unknown>;
 }
 
+/**
+ * Generates a strictly unique append-only visit document ID (`visit_${timestamp}_${random6}`).
+ * Matches Firestore rule `isValidId` (`^[a-zA-Z0-9_\-]+$`, 4..128 chars).
+ */
+export function generateAppendOnlyVisitId(
+  nowMs: number = Date.now(),
+  rng: () => number = Math.random,
+): string {
+  const safeTs = Number.isFinite(nowMs) && nowMs > 0 ? Math.floor(nowMs) : Date.now();
+  const alphabet = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let suffix = '';
+  for (let i = 0; i < 6; i++) {
+    const idx = Math.floor(Math.max(0, Math.min(0.999999, rng())) * alphabet.length);
+    suffix += alphabet[idx] ?? 'a';
+  }
+  return `visit_${safeTs}_${suffix}`;
+}
+
 export function isInsightsQuery(search: string): boolean {
   try {
     const params = new URLSearchParams(search);
@@ -105,6 +127,26 @@ export function isInsightsQuery(search: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function isAdminVisitUrl(entryUrl: string | null | undefined): boolean {
+  if (!entryUrl) return false;
+  const lower = entryUrl.toLowerCase();
+  return lower.includes(`insights=${OWNER_INSIGHTS_PIN}`);
+}
+
+export function isPreviewTestUrl(entryUrl: string | null | undefined): boolean {
+  if (!entryUrl) return false;
+  const lower = entryUrl.toLowerCase();
+  return (
+    lower.includes('pad_sim=1') ||
+    lower.includes('preview_pad=1') ||
+    lower.includes('preview_scrapbook=1') ||
+    lower.includes('preview_pwa=1') ||
+    lower.includes('preview=1') ||
+    lower.includes('localhost') ||
+    lower.includes('127.0.0.1')
+  );
 }
 
 export function evaluateOwnerPin(pin: string): boolean {

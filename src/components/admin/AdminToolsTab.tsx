@@ -16,6 +16,8 @@ import {
 interface AdminToolsTabProps {
   ownerEmail: string | null;
   visitsCount: number;
+  protectedVisitsCount?: number;
+  testVisitsCount?: number;
   globalTaplis: number;
   reviewsCount: number;
   voiceNotesCount: number;
@@ -24,6 +26,7 @@ interface AdminToolsTabProps {
   cleanSlateToast: string | null;
   cleanSlateError: string | null;
   onRunSelectiveCleanSlate: (selection: CleanSlateSelection) => void;
+  onResetVaultClaim?: () => void;
   onDownloadSnapshotJson: () => void;
   ignoreMyDevice: boolean;
   onToggleIgnoreDevice: () => void;
@@ -41,6 +44,8 @@ interface AdminToolsTabProps {
 export function AdminToolsTab({
   ownerEmail,
   visitsCount,
+  protectedVisitsCount = 0,
+  testVisitsCount = 0,
   globalTaplis,
   reviewsCount,
   voiceNotesCount,
@@ -49,6 +54,7 @@ export function AdminToolsTab({
   cleanSlateToast,
   cleanSlateError,
   onRunSelectiveCleanSlate,
+  onResetVaultClaim,
   onDownloadSnapshotJson,
   ignoreMyDevice,
   onToggleIgnoreDevice,
@@ -85,9 +91,9 @@ export function AdminToolsTab({
               <RotateCcw className="h-4 w-4" aria-hidden="true" />
             </div>
             <div>
-              <h2 className="text-sm font-bold text-[#FAF4F7]">Selective Clean Slate Reset</h2>
+              <h2 className="text-sm font-bold text-[#FAF4F7]">Clear Test Data (Hard Protected)</h2>
               <p className="text-[11px] text-[#B9A3B3]">
-                Choose exactly what to wipe before 03 Dec 2026 midnight launch
+                Her Tablet &amp; Permanent Archive sessions ({protectedVisitsCount}) are always skipped automatically
               </p>
             </div>
           </div>
@@ -108,9 +114,9 @@ export function AdminToolsTab({
             [
               {
                 key: 'visits',
-                label: 'Visitor Logs & Events',
-                meta: `${visitsCount} sessions`,
-                safeHint: 'Default checked',
+                label: 'Preview & Admin Test Visits Only',
+                meta: `${testVisitsCount} test · ${visitsCount} total`,
+                safeHint: 'Strictly skips Her Tablet & Permanent Archive 🛡️',
               },
               {
                 key: 'tapli',
@@ -271,6 +277,25 @@ export function AdminToolsTab({
               />
             </button>
           </div>
+
+          {onResetVaultClaim && (
+            <div className="flex items-center justify-between gap-2 border-t border-[#F4B2CE]/10 pt-2.5">
+              <div className="min-w-0">
+                <p className="text-[11.5px] font-semibold text-[#FAF4F7]">Pre Launch Vault Test</p>
+                <p className="text-[10.5px] text-[#B9A3B3]">
+                  Clear saved gift card claim on this device only
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="admin-reset-vault-claim-btn"
+                onClick={onResetVaultClaim}
+                className="shrink-0 cursor-pointer rounded-full border border-[#F3C969]/45 bg-[#F3C969]/12 px-3 py-1 text-[10.5px] font-semibold text-[#F3C969] transition-colors hover:bg-[#F3C969]/22"
+              >
+                Reset Vault Claim
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -304,7 +329,7 @@ export function AdminToolsTab({
             onClick={onRetestDb}
             className="cursor-pointer rounded-full border border-white/12 bg-white/[0.05] px-3 py-1 text-[11px] font-semibold text-[#FAF4F7] hover:bg-white/10"
           >
-            Re-test DB
+            Retest DB
           </button>
         </div>
 

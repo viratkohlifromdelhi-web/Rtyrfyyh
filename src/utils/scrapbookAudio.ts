@@ -280,3 +280,129 @@ export function playWishChimeSound(): void {
     // Graceful silent fallback
   }
 }
+
+/**
+ * Shimmering C6 -> E6 -> G6 -> soft C7 harp arpeggio when the Scene 5 Golden Foil scratch-off reveals.
+ */
+export function playFoilRevealChime(): void {
+  const ctx = getReadyAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const master = createMasterBus(ctx);
+
+    const notes = [1046.5, 1318.51, 1567.98, 2093.0]; // C6 -> E6 -> G6 -> soft C7
+    notes.forEach((freq, idx) => {
+      const start = now + idx * 0.068;
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, start);
+
+      const overtone = ctx.createOscillator();
+      overtone.type = 'triangle';
+      overtone.frequency.setValueAtTime(freq * 1.5, start);
+
+      const gain = ctx.createGain();
+      const peak = idx === notes.length - 1 ? 0.28 : 0.38 - idx * 0.03;
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.linearRampToValueAtTime(peak, start + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.62);
+
+      const overtoneGain = ctx.createGain();
+      overtoneGain.gain.setValueAtTime(0.0001, start);
+      overtoneGain.gain.linearRampToValueAtTime(0.09, start + 0.012);
+      overtoneGain.gain.exponentialRampToValueAtTime(0.0001, start + 0.28);
+
+      osc.connect(gain);
+      overtone.connect(overtoneGain);
+      gain.connect(master);
+      overtoneGain.connect(master);
+
+      osc.start(start);
+      osc.stop(start + 0.64);
+      overtone.start(start);
+      overtone.stop(start + 0.3);
+    });
+  } catch {
+    // Graceful silent fallback
+  }
+}
+
+/**
+ * Tactile 240ms warm paper-turn sweep when Scene 7 Polaroids turns over like a scrapbook notebook page.
+ */
+export function playPageTurnSound(): void {
+  const ctx = getReadyAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const master = createMasterBus(ctx);
+
+    const noise = ctx.createBufferSource();
+    noise.buffer = createNoiseBurstBuffer(ctx, 0.26, 0.42);
+
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = 'lowpass';
+    lowpass.frequency.setValueAtTime(420, now);
+    lowpass.frequency.exponentialRampToValueAtTime(1650, now + 0.11);
+    lowpass.frequency.exponentialRampToValueAtTime(520, now + 0.24);
+    lowpass.Q.setValueAtTime(1.1, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.55, now + 0.065);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.245);
+
+    noise.connect(lowpass);
+    lowpass.connect(gain);
+    gain.connect(master);
+    noise.start(now);
+  } catch {
+    // Graceful silent fallback
+  }
+}
+
+/**
+ * Playful 110ms ascending pastel bunny chirp (680Hz -> 980Hz) when tapping Modino's Scene 8 cameo.
+ */
+export function playModinoChirpSound(): void {
+  const ctx = getReadyAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const master = createMasterBus(ctx);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(680, now);
+    osc.frequency.exponentialRampToValueAtTime(980, now + 0.11);
+
+    const sparkle = ctx.createOscillator();
+    sparkle.type = 'triangle';
+    sparkle.frequency.setValueAtTime(1360, now + 0.02);
+    sparkle.frequency.exponentialRampToValueAtTime(1960, now + 0.11);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.46, now + 0.018);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
+
+    const sparkleGain = ctx.createGain();
+    sparkleGain.gain.setValueAtTime(0.0001, now);
+    sparkleGain.gain.setValueAtTime(0.14, now + 0.02);
+    sparkleGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.12);
+
+    osc.connect(gain);
+    sparkle.connect(sparkleGain);
+    gain.connect(master);
+    sparkleGain.connect(master);
+
+    osc.start(now);
+    osc.stop(now + 0.14);
+    sparkle.start(now + 0.018);
+    sparkle.stop(now + 0.13);
+  } catch {
+    // Graceful silent fallback
+  }
+}
+
