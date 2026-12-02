@@ -5,6 +5,7 @@ import { FloatingConfettiButton } from './components/FloatingConfettiButton';
 import { HeroSection } from './components/HeroSection';
 import { MidnightLockOverlay } from './components/MidnightLockOverlay';
 import { OfflineStatusPill } from './components/OfflineStatusPill';
+import { PolaroidWallSection } from './components/PolaroidWallSection';
 import { PreMidnightShow } from './components/PreMidnightShow';
 import { ScrapbookTransition } from './components/ScrapbookTransition';
 import { parsePreviewFinaleParam, type PreMidnightStartSec } from './utils/preMidnightShow';
@@ -1205,6 +1206,9 @@ function BirthdayWebsiteShell({
           <Suspense fallback={<SectionPlaceholder id="scratch-coupons" minHeight={600} />}>
             <ScratchCouponsSection onCardRevealConfetti={handleBurstConfetti} />
           </Suspense>
+
+          {/* 11A. Interactive Washi-Tape Polaroid Memory Wall */}
+          <PolaroidWallSection onAllFlippedConfetti={handleCelebrationBurst} />
 
           {/* 11B. Magnetic Soft-Snap Landscape Jigsaw Puzzle */}
           <Suspense fallback={<SectionPlaceholder id="photo-jigsaw" minHeight={640} />}>
